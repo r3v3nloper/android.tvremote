@@ -1,0 +1,174 @@
+package app.tvremote.protocol
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.junit.Test
+import java.util.concurrent.TimeUnit
+
+class EndToEndTest {
+    private val tv = FakeTv()
+    private val scope = CoroutineScope(Job())
+
+    @After
+    fun tearDown() {
+        scope.cancel()
+        tv.close()
+    }
+
+    private fun pair(identity: ClientIdentity) = runBlocking {
+        PairingSession("127.0.0.1", tv.pairingPort, identity, clientName = "Test Phone").use { session ->
+            session.begin()
+            session.submitCode(tv.shownCode.get(5, TimeUnit.SECONDS))
+        }
+    }
+
+    private fun client(
+        identity: ClientIdentity,
+        pin: String? = null,
+        learned: (String) -> Unit = {},
+    ) = RemoteClient(
+        host = "127.0.0.1",
+        port = tv.remotePort,
+        identity = identity,
+        clientModel = "Pixel Test",
+        clientVendor = "Google",
+        appVersion = "1.0.0",
+        pinnedFingerprint = pin,
+        onFingerprintLearned = learned,
+        parentScope = scope,
+        log = { System.err.println("client: $it") },
+    )
+
+    @Test
+    fun `pairing with the code shown on the tv succeeds`() {
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        assertTrue(tv.isPaired(identity.certificate))
+    }
+
+    @Test
+    fun `a mistyped code is caught locally and can be corrected`(): Unit = runBlocking {
+        val identity = ClientIdentity.generate("phone")
+        PairingSession("127.0.0.1", tv.pairingPort, identity, clientName = "Test Phone").use { session ->
+            session.begin()
+            val code = tv.shownCode.get(5, TimeUnit.SECONDS)
+            val typo = "%02X".format((code.substring(0, 2).toInt(16) + 1) and 0xFF) + code.substring(2)
+            try {
+                session.submitCode(typo)
+                fail("typo must be rejected")
+            } catch (_: InvalidPairingCodeException) {
+            }
+            assertFalse(tv.isPaired(identity.certificate))
+            session.submitCode(code.lowercase())
+        }
+        assertTrue(tv.isPaired(identity.certificate))
+    }
+
+    @Test
+    fun `a secret rejected by the tv is reported`(): Unit = runBlocking {
+        tv.rejectSecret = true
+        val identity = ClientIdentity.generate("phone")
+        PairingSession("127.0.0.1", tv.pairingPort, identity, clientName = "Test Phone").use { session ->
+            session.begin()
+            try {
+                session.submitCode(tv.shownCode.get(5, TimeUnit.SECONDS))
+                fail("expected rejection")
+            } catch (e: PairingRejectedException) {
+                assertEquals(PairingProtocol.STATUS_BAD_SECRET, e.status)
+            }
+        }
+    }
+
+    @Test
+    fun `paired client connects, answers the tv and sends keys`(): Unit = runBlocking {
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        var learnedPin: String? = null
+        val remote = client(identity, learned = { learnedPin = it })
+        remote.start()
+
+        withTimeout(10_000) { remote.state.first { it == ConnectionState.Connected } }
+
+        val configure = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_CONFIGURE)!!
+        assertEquals(RemoteProtocol.SUPPORTED_FEATURES and 622, configure.int(1))
+        assertEquals("Pixel Test", configure.message(2)!!.string(1))
+        assertTrue(tv.nextRemoteMessage().has(RemoteProtocol.FIELD_SET_ACTIVE))
+        val ping = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_PING_RESPONSE)!!
+        assertEquals(5, ping.int(1))
+
+        val state = withTimeout(5_000) { remote.tvState.first { it.currentApp != null && it.volume != null } }
+        assertEquals(true, state.powerOn)
+        assertEquals(VolumeInfo(level = 25, max = 100, muted = false), state.volume)
+        assertEquals("com.netflix.ninja", state.currentApp)
+        assertEquals("FakeTV 4K", state.model)
+        assertEquals(PinningTrustManager.fingerprint(tv.identity.certificate), learnedPin)
+
+        // Keys are delivered in order, including long presses.
+        assertTrue(remote.sendKey(TvKey.DPAD_UP))
+        assertTrue(remote.sendKey(TvKey.DPAD_CENTER, KeyDirection.START_LONG))
+        assertTrue(remote.sendKey(TvKey.DPAD_CENTER, KeyDirection.END_LONG))
+        assertTrue(remote.launchAppLink("https://www.youtube.com"))
+        val up = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_KEY_INJECT)!!
+        assertEquals(TvKey.DPAD_UP to KeyDirection.SHORT.wireValue, up.int(1) to up.int(2))
+        val start = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_KEY_INJECT)!!
+        assertEquals(TvKey.DPAD_CENTER to KeyDirection.START_LONG.wireValue, start.int(1) to start.int(2))
+        val end = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_KEY_INJECT)!!
+        assertEquals(TvKey.DPAD_CENTER to KeyDirection.END_LONG.wireValue, end.int(1) to end.int(2))
+        val link = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)!!
+        assertEquals("https://www.youtube.com", link.string(1))
+
+        remote.stop()
+        assertEquals(ConnectionState.Disconnected, remote.state.value)
+        assertFalse(remote.sendKey(TvKey.DPAD_UP))
+    }
+
+    @Test
+    fun `pinned certificate is accepted on reconnect`(): Unit = runBlocking {
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        val remote = client(identity, pin = PinningTrustManager.fingerprint(tv.identity.certificate))
+        remote.start()
+        withTimeout(10_000) { remote.state.first { it == ConnectionState.Connected } }
+        remote.stop()
+    }
+
+    @Test
+    fun `unpaired client is told to pair`(): Unit = runBlocking {
+        val remote = client(ClientIdentity.generate("stranger"))
+        remote.start()
+        withTimeout(10_000) { remote.state.first { it == ConnectionState.NeedsPairing } }
+    }
+
+    @Test
+    fun `changed tv certificate is detected`(): Unit = runBlocking {
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        val remote = client(identity, pin = "00".repeat(32))
+        remote.start()
+        withTimeout(10_000) { remote.state.first { it == ConnectionState.CertificateChanged } }
+    }
+
+    @Test
+    fun `unreachable tv keeps retrying with an error`(): Unit = runBlocking {
+        val port = tv.remotePort
+        tv.close()
+        val remote = RemoteClient(
+            "127.0.0.1", port, ClientIdentity.generate("phone"), "m", "v", "1", null, {}, scope,
+        )
+        remote.start()
+        val state = withTimeout(10_000) {
+            remote.state.first { it is ConnectionState.Connecting && it.lastError != null }
+        } as ConnectionState.Connecting
+        assertTrue(state.lastError is java.net.ConnectException)
+        remote.stop()
+    }
+}

@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">TV Remote</string>
+
+    <!-- General actions -->
+    <string name="action_back">Zurück</string>
+    <string name="action_cancel">Abbrechen</string>
+    <string name="action_done">Fertig</string>
+    <string name="action_more">Weitere Optionen</string>
+    <string name="action_retry">Erneut versuchen</string>
+    <string name="action_save">Speichern</string>
+
+    <!-- Device list -->
+    <string name="devices_saved">Meine Fernseher</string>
+    <string name="devices_in_network">Im Netzwerk gefunden</string>
+    <string name="devices_searching">Suche nach Fernsehern …</string>
+    <string name="devices_search_off">Keine Fernseher gefunden</string>
+    <string name="devices_search_hint">Handy und Fernseher müssen im selben WLAN sein und der Fernseher muss eingeschaltet sein. Du kannst einen Fernseher auch über seine IP-Adresse hinzufügen.</string>
+    <string name="devices_tap_to_pair">Zum Koppeln tippen</string>
+    <string name="devices_paired">Gekoppelt</string>
+    <string name="devices_online">Gekoppelt · Online</string>
+    <string name="devices_not_paired">Nicht gekoppelt</string>
+    <string name="devices_pair_again">Neu koppeln</string>
+    <string name="devices_rename">Umbenennen</string>
+    <string name="devices_forget">Entfernen</string>
+    <string name="devices_forget_title">„%1$s“ entfernen?</string>
+    <string name="devices_forget_text">Der Fernseher wird aus der Liste entfernt. Um ihn wieder zu steuern, musst du ihn erneut koppeln.</string>
+    <string name="devices_add_manually">Manuell hinzufügen</string>
+    <string name="devices_add_title">Fernseher hinzufügen</string>
+    <string name="devices_add_text">Die IP-Adresse findest du am Fernseher unter Einstellungen → Netzwerk &amp; Internet.</string>
+    <string name="devices_add_host">IP-Adresse oder Hostname</string>
+    <string name="devices_add_name">Name (optional)</string>
+    <string name="devices_add_confirm">Hinzufügen</string>
+
+    <!-- Pairing -->
+    <string name="pairing_title">Mit %1$s koppeln</string>
+    <string name="pairing_connecting">Verbinde mit dem Fernseher …</string>
+    <string name="pairing_enter_code">Gib den 6-stelligen Code ein, der jetzt auf dem Fernseher angezeigt wird.</string>
+    <string name="pairing_wrong_code">Dieser Code passt nicht. Bitte prüfe die Eingabe.</string>
+    <string name="pairing_verifying">Code wird geprüft …</string>
+    <string name="pairing_submit">Koppeln</string>
+
+    <!-- Errors -->
+    <string name="error_pairing_bad_secret">Der Fernseher hat den Code abgelehnt. Bitte versuche es erneut.</string>
+    <string name="error_pairing_bad_configuration">Der Fernseher unterstützt diese Art der Kopplung nicht.</string>
+    <string name="error_pairing_rejected">Der Fernseher hat die Kopplung abgelehnt (Status %1$d).</string>
+    <string name="error_connection_refused">Verbindung abgelehnt. Ist der Fernseher eingeschaltet und ein Android-/Google-TV?</string>
+    <string name="error_timeout">Der Fernseher antwortet nicht.</string>
+    <string name="error_unknown_host">Adresse nicht gefunden.</string>
+    <string name="error_no_route">Fernseher nicht erreichbar. Sind beide Geräte im selben Netzwerk?</string>
+    <string name="error_generic">Verbindungsfehler: %1$s</string>
+
+    <!-- Remote screen -->
+    <string name="status_connected">Verbunden</string>
+    <string name="status_connected_app">Verbunden · %1$s</string>
+    <string name="status_standby">Verbunden · Standby</string>
+    <string name="status_connecting">Verbinde …</string>
+    <string name="status_disconnected">Getrennt</string>
+    <string name="status_needs_pairing">Kopplung erforderlich</string>
+    <string name="status_certificate_changed">Fernseher hat sich verändert</string>
+    <string name="banner_needs_pairing">Der Fernseher kennt dieses Handy nicht (mehr). Koppel ihn erneut, um ihn zu steuern.</string>
+    <string name="banner_certificate_changed">Der Fernseher meldet sich mit einem anderen Zertifikat als bisher, z. B. nach einem Zurücksetzen. Koppel ihn neu, wenn du sicher bist, dass es dein Fernseher ist.</string>
+    <string name="banner_pair_now">Jetzt koppeln</string>
+
+    <string name="remote_mode_dpad">Steuerkreuz</string>
+    <string name="remote_mode_touchpad">Touchpad</string>
+    <string name="remote_touchpad_hint">Wischen zum Navigieren · Tippen für OK</string>
+    <string name="remote_volume">Lautstärke</string>
+    <string name="remote_volume_short">VOL</string>
+    <string name="remote_channel_short">CH</string>
+    <string name="remote_muted">Stumm</string>
+    <string name="remote_numpad">Zifferntasten</string>
+    <string name="remote_keyboard">Texteingabe</string>
+    <string name="remote_hardware_volume">Lautstärketasten des Handys nutzen</string>
+    <string name="remote_apps">Apps</string>
+    <string name="remote_add_app">Eigene</string>
+    <string name="remote_apps_hint">Eigene Verknüpfungen lange drücken zum Entfernen.</string>
+
+    <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text ersetzt den Inhalt des Feldes.</string>
+    <string name="keyboard_send">Senden</string>
+
+    <string name="shortcut_add_title">App-Verknüpfung hinzufügen</string>
+    <string name="shortcut_add_text">Ein App-Link öffnet eine App auf dem Fernseher, z. B. https://www.youtube.com oder market://launch?id=paketname.</string>
+    <string name="shortcut_label">Name</string>
+    <string name="shortcut_link">App-Link</string>
+    <string name="shortcut_remove_title">„%1$s“ entfernen?</string>
+    <string name="shortcut_remove">Entfernen</string>
+
+    <!-- Key descriptions (accessibility) -->
+    <string name="key_power">Ein/Aus</string>
+    <string name="key_input">Eingang</string>
+    <string name="key_settings">Einstellungen</string>
+    <string name="key_up">Hoch</string>
+    <string name="key_down">Runter</string>
+    <string name="key_left">Links</string>
+    <string name="key_right">Rechts</string>
+    <string name="key_ok">OK</string>
+    <string name="key_back">Zurück</string>
+    <string name="key_home">Startseite</string>
+    <string name="key_menu">Menü</string>
+    <string name="key_volume_up">Lauter</string>
+    <string name="key_volume_down">Leiser</string>
+    <string name="key_channel_up">Kanal hoch</string>
+    <string name="key_channel_down">Kanal runter</string>
+    <string name="key_mute">Stumm</string>
+    <string name="key_play_pause">Wiedergabe/Pause</string>
+    <string name="key_rewind">Zurückspulen</string>
+    <string name="key_fast_forward">Vorspulen</string>
+    <string name="key_previous">Vorheriger Titel</string>
+    <string name="key_next">Nächster Titel</string>
+    <string name="key_info">Info</string>
+    <string name="key_delete">Löschen</string>
+    <string name="key_enter">Eingabe</string>
+    <string name="key_guide">Programmführer</string>
+    <string name="key_captions">Untertitel</string>
+    <string name="key_red">Rot</string>
+    <string name="key_green">Grün</string>
+    <string name="key_yellow">Gelb</string>
+    <string name="key_blue">Blau</string>
+</resources>

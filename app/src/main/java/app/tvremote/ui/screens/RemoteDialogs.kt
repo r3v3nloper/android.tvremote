@@ -1,0 +1,216 @@
+package app.tvremote.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Backspace
+import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.List
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import app.tvremote.R
+import app.tvremote.data.AppShortcut
+import app.tvremote.protocol.KeyDirection
+import app.tvremote.protocol.TvKey
+import app.tvremote.ui.components.IconKey
+import app.tvremote.ui.components.PressBehavior
+import app.tvremote.ui.components.RemoteKey
+
+/** Number keys, color keys and TV-guide keys, which are rarely needed and would crowd the main screen. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun NumpadSheet(onKey: (Int, KeyDirection) -> Unit, onDismiss: () -> Unit) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp)
+                .padding(bottom = 24.dp)
+                .navigationBarsPadding(),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            val rows = listOf(listOf(1, 2, 3), listOf(4, 5, 6), listOf(7, 8, 9))
+            for (row in rows) {
+                Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                    row.forEach { digit -> DigitKey(digit, onKey) }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                IconKey(Icons.Filled.Info, stringResource(R.string.key_info), { onKey(TvKey.INFO, it) }, size = 64)
+                DigitKey(0, onKey)
+                IconKey(Icons.AutoMirrored.Filled.Backspace, stringResource(R.string.key_delete), { onKey(TvKey.DEL, it) }, size = 64, behavior = PressBehavior.Repeat)
+            }
+
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.padding(top = 8.dp),
+            ) {
+                ColorKey(Color(0xFFE53935), stringResource(R.string.key_red)) { onKey(TvKey.PROG_RED, it) }
+                ColorKey(Color(0xFF43A047), stringResource(R.string.key_green)) { onKey(TvKey.PROG_GREEN, it) }
+                ColorKey(Color(0xFFFDD835), stringResource(R.string.key_yellow)) { onKey(TvKey.PROG_YELLOW, it) }
+                ColorKey(Color(0xFF1E88E5), stringResource(R.string.key_blue)) { onKey(TvKey.PROG_BLUE, it) }
+            }
+
+            Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                @Suppress("DEPRECATION")
+                IconKey(Icons.Filled.List, stringResource(R.string.key_guide), { onKey(TvKey.GUIDE, it) }, size = 52)
+                IconKey(Icons.Filled.Subtitles, stringResource(R.string.key_captions), { onKey(TvKey.CAPTIONS, it) }, size = 52)
+            }
+        }
+    }
+}
+
+@Composable
+private fun DigitKey(digit: Int, onKey: (Int, KeyDirection) -> Unit) {
+    RemoteKey(
+        onKey = { onKey(TvKey.digit(digit), it) },
+        contentDescription = digit.toString(),
+        modifier = Modifier.size(64.dp),
+    ) {
+        Text(digit.toString(), style = MaterialTheme.typography.headlineSmall)
+    }
+}
+
+@Composable
+private fun ColorKey(color: Color, description: String, onKey: (KeyDirection) -> Unit) {
+    RemoteKey(
+        onKey = onKey,
+        contentDescription = description,
+        shape = RoundedCornerShape(12.dp),
+        containerColor = color,
+        contentColor = Color.White,
+        modifier = Modifier.size(width = 56.dp, height = 28.dp),
+    ) {}
+}
+
+/** Sends text to the input field that currently has focus on the TV (e.g. a search box). */
+@Composable
+fun KeyboardDialog(onSend: (String) -> Unit, onKey: (Int) -> Unit, onDismiss: () -> Unit) {
+    var text by rememberSaveable { mutableStateOf("") }
+    val focus = remember { FocusRequester() }
+    LaunchedEffect(Unit) { focus.requestFocus() }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.remote_keyboard)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.keyboard_hint), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = {
+                        onSend(text)
+                        onKey(TvKey.ENTER)
+                    }),
+                    trailingIcon = {
+                        IconButton(onClick = { onSend(text) }, enabled = text.isNotEmpty()) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keyboard_send))
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth().focusRequester(focus),
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilledTonalButton(onClick = { onKey(TvKey.DEL) }) {
+                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.key_delete), modifier = Modifier.padding(start = 8.dp))
+                    }
+                    FilledTonalButton(onClick = { onKey(TvKey.ENTER) }) {
+                        Icon(Icons.AutoMirrored.Filled.KeyboardReturn, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.key_enter), modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_done)) }
+        },
+    )
+}
+
+@Composable
+fun AddShortcutDialog(onAdd: (label: String, link: String) -> Unit, onDismiss: () -> Unit) {
+    var label by rememberSaveable { mutableStateOf("") }
+    var link by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.shortcut_add_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(R.string.shortcut_add_text), style = MaterialTheme.typography.bodyMedium)
+                OutlinedTextField(
+                    value = label,
+                    onValueChange = { label = it },
+                    label = { Text(stringResource(R.string.shortcut_label)) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                OutlinedTextField(
+                    value = link,
+                    onValueChange = { link = it.trim() },
+                    label = { Text(stringResource(R.string.shortcut_link)) },
+                    placeholder = { Text("https://… / market://launch?id=…") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onAdd(label, link) }, enabled = label.isNotBlank() && link.isNotBlank()) {
+                Text(stringResource(R.string.devices_add_confirm))
+            }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}
+
+@Composable
+fun RemoveShortcutDialog(shortcut: AppShortcut, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.shortcut_remove_title, shortcut.label)) },
+        text = { Text(shortcut.link) },
+        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.shortcut_remove)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
+    )
+}

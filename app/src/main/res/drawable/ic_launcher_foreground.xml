@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- remote body -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M44,26h20a8,8 0,0 1,8 8v40a8,8 0,0 1,-8 8h-20a8,8 0,0 1,-8 -8v-40a8,8 0,0 1,8 -8z" />
+    <!-- direction ring -->
+    <path
+        android:fillColor="#FF1A3EAC"
+        android:pathData="M54,37a10,10 0,1 1,0 20a10,10 0,1 1,0 -20zM54,41.5a5.5,5.5 0,1 0,0 11a5.5,5.5 0,1 0,0 -11z" />
+    <!-- OK button -->
+    <path
+        android:fillColor="#FF1A3EAC"
+        android:pathData="M54,44a3,3 0,1 1,0 6a3,3 0,1 1,0 -6z" />
+    <!-- small keys -->
+    <path
+        android:fillColor="#FF1A3EAC"
+        android:pathData="M45,63a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM54,63a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM63,63a3,3 0,1 1,0 6a3,3 0,1 1,0 -6zM47,73h14a2,2 0,0 1,0 4h-14a2,2 0,0 1,0 -4z" />
+    <!-- power dot -->
+    <path
+        android:fillColor="#FFE53935"
+        android:pathData="M54,29.5a2.5,2.5 0,1 1,0 5a2.5,2.5 0,1 1,0 -5z" />
+</vector>

@@ -1,0 +1,377 @@
+package app.tvremote
+
+import android.app.Application
+import android.os.Build
+import android.util.Log
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import app.tvremote.data.AppShortcut
+import app.tvremote.data.BuiltInShortcuts
+import app.tvremote.data.TvDevice
+import app.tvremote.discovery.DiscoveredTv
+import app.tvremote.discovery.TvDiscovery
+import app.tvremote.protocol.ConnectionState
+import app.tvremote.protocol.InvalidPairingCodeException
+import app.tvremote.protocol.KeyDirection
+import app.tvremote.protocol.PairingProtocol
+import app.tvremote.protocol.PairingRejectedException
+import app.tvremote.protocol.PairingSecret
+import app.tvremote.protocol.PairingSession
+import app.tvremote.protocol.RemoteClient
+import app.tvremote.protocol.TvKey
+import app.tvremote.protocol.TvState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.net.ConnectException
+import java.net.NoRouteToHostException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+
+sealed interface Screen {
+    data object Devices : Screen
+    data class Remote(val deviceId: String) : Screen
+}
+
+sealed interface PairingUi {
+    val device: TvDevice
+
+    data class Connecting(override val device: TvDevice) : PairingUi
+    data class EnterCode(override val device: TvDevice, val wrongCode: Boolean = false) : PairingUi
+    data class Verifying(override val device: TvDevice) : PairingUi
+    data class Failed(override val device: TvDevice, val message: String) : PairingUi
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+    private val app = application as TvRemoteApp
+    private val repository = app.repository
+    private val identityStore = app.identityStore
+    private val discovery = TvDiscovery(application, viewModelScope)
+
+    val devices: StateFlow<List<TvDevice>> = repository.devices
+
+    /** TVs found in the network that are not saved yet. */
+    val discovered: StateFlow<List<DiscoveredTv>> =
+        combine(discovery.devices, repository.devices) { found, saved ->
+            found.filter { tv -> saved.none { it.matches(tv) } }.sortedBy { it.name.lowercase() }
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    /** Ids of saved TVs that are currently announced in the network. */
+    val onlineDeviceIds: StateFlow<Set<String>> =
+        combine(discovery.devices, repository.devices) { found, saved ->
+            saved.filter { device -> found.any { device.matches(it) } }.map { it.id }.toSet()
+        }.stateIn(viewModelScope, SharingStarted.Eagerly, emptySet())
+
+    val searching: StateFlow<Boolean> = discovery.searching
+
+    val shortcuts: StateFlow<List<AppShortcut>> = repository.customShortcuts
+        .map { BuiltInShortcuts.all + it }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, BuiltInShortcuts.all)
+
+    val hardwareVolumeKeys: StateFlow<Boolean> = repository.hardwareVolumeKeys
+
+    private val _screen = MutableStateFlow<Screen>(Screen.Devices)
+    val screen: StateFlow<Screen> = _screen.asStateFlow()
+
+    val currentDevice: StateFlow<TvDevice?> = combine(_screen, repository.devices) { screen, list ->
+        (screen as? Screen.Remote)?.let { remote -> list.firstOrNull { it.id == remote.deviceId } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _pairing = MutableStateFlow<PairingUi?>(null)
+    val pairing: StateFlow<PairingUi?> = _pairing.asStateFlow()
+
+    private class ActiveClient(val deviceId: String, val host: String, val client: RemoteClient)
+
+    private val activeClient = MutableStateFlow<ActiveClient?>(null)
+    private var clientWanted = false
+    private var clientSetupJob: Job? = null
+
+    val connectionState: StateFlow<ConnectionState> = activeClient
+        .flatMapLatest { it?.client?.state ?: flowOf(ConnectionState.Disconnected) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ConnectionState.Disconnected)
+
+    val tvState: StateFlow<TvState> = activeClient
+        .flatMapLatest { it?.client?.tvState ?: flowOf(TvState()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, TvState())
+
+    private var pairingJob: Job? = null
+    private var pairingSession: PairingSession? = null
+
+    init {
+        // DHCP can hand the TV a new address; follow it when the TV is announced under the same name.
+        viewModelScope.launch {
+            discovery.devices.collect { found ->
+                for (tv in found) {
+                    val saved = repository.devices.value.firstOrNull { it.name == tv.name && it.host != tv.host }
+                        ?: continue
+                    repository.update(saved.id) { it.copy(host = tv.host) }
+                    if (activeClient.value?.deviceId == saved.id && clientWanted) connect()
+                }
+            }
+        }
+        // Remember when a TV stopped accepting us, so the list shows it as not paired.
+        viewModelScope.launch {
+            connectionState.collect { state ->
+                val id = activeClient.value?.deviceId ?: return@collect
+                if (state is ConnectionState.NeedsPairing) repository.update(id) { it.copy(paired = false) }
+            }
+        }
+    }
+
+    // region Discovery and device list
+
+    fun startDiscovery() = discovery.start()
+
+    fun stopDiscovery() = discovery.stop()
+
+    fun selectDevice(device: TvDevice) {
+        if (device.paired) openRemote(device) else startPairing(device)
+    }
+
+    fun selectDiscovered(tv: DiscoveredTv) {
+        val device = repository.devices.value.firstOrNull { it.matches(tv) }
+            ?: repository.add(tv.name, tv.host, tv.port)
+        selectDevice(device)
+    }
+
+    fun addManually(name: String, host: String) {
+        val trimmedHost = host.trim()
+        if (trimmedHost.isEmpty()) return
+        val device = repository.add(name.trim().ifEmpty { trimmedHost }, trimmedHost)
+        startPairing(device)
+    }
+
+    fun renameDevice(device: TvDevice, name: String) {
+        if (name.isNotBlank()) repository.update(device.id) { it.copy(name = name.trim()) }
+    }
+
+    fun forgetDevice(device: TvDevice) {
+        if (activeClient.value?.deviceId == device.id) closeRemote()
+        repository.remove(device.id)
+    }
+
+    // endregion
+
+    // region Navigation and connection
+
+    private fun openRemote(device: TvDevice) {
+        repository.update(device.id) { it.copy(lastUsed = System.currentTimeMillis()) }
+        _screen.value = Screen.Remote(device.id)
+    }
+
+    fun closeRemote() {
+        disconnect()
+        discardClient()
+        _screen.value = Screen.Devices
+    }
+
+    /** Called while the remote screen is visible. */
+    fun connect() {
+        clientWanted = true
+        val device = currentDevice.value ?: return
+        val active = activeClient.value
+        if (active != null && active.deviceId == device.id && active.host == device.host) {
+            active.client.start()
+            return
+        }
+        discardClient()
+        clientSetupJob = viewModelScope.launch {
+            val identity = withContext(Dispatchers.IO) { identityStore.get() }
+            val fresh = repository.device(device.id) ?: return@launch
+            val client = RemoteClient(
+                host = fresh.host,
+                port = fresh.port,
+                identity = identity,
+                clientModel = Build.MODEL,
+                clientVendor = Build.MANUFACTURER,
+                appVersion = APP_VERSION,
+                pinnedFingerprint = fresh.certificateFingerprint,
+                onFingerprintLearned = { fingerprint ->
+                    repository.update(fresh.id) { it.copy(certificateFingerprint = fingerprint, paired = true) }
+                },
+                parentScope = viewModelScope,
+                log = { Log.d("RemoteClient", it) },
+            )
+            activeClient.value = ActiveClient(fresh.id, fresh.host, client)
+            if (clientWanted) client.start()
+        }
+    }
+
+    /** Called when the remote screen is no longer visible. */
+    fun disconnect() {
+        clientWanted = false
+        activeClient.value?.client?.stop()
+    }
+
+    private fun discardClient() {
+        clientSetupJob?.cancel()
+        clientSetupJob = null
+        activeClient.value?.client?.stop()
+        activeClient.value = null
+    }
+
+    // endregion
+
+    // region Pairing
+
+    fun startPairing(device: TvDevice) {
+        cancelPairingInternal()
+        if (activeClient.value?.deviceId == device.id) discardClient()
+        _pairing.value = PairingUi.Connecting(device)
+        pairingJob = viewModelScope.launch {
+            val session = try {
+                val identity = withContext(Dispatchers.IO) { identityStore.get() }
+                PairingSession(
+                    host = device.host,
+                    port = device.pairingPort,
+                    identity = identity,
+                    clientName = Build.MODEL,
+                ).also { pairingSession = it }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _pairing.value = PairingUi.Failed(device, describe(e))
+                return@launch
+            }
+            try {
+                session.begin()
+                _pairing.value = PairingUi.EnterCode(device)
+            } catch (e: CancellationException) {
+                session.close()
+                throw e
+            } catch (e: Exception) {
+                session.close()
+                _pairing.value = PairingUi.Failed(device, describe(e))
+            }
+        }
+    }
+
+    fun submitPairingCode(code: String) {
+        val state = _pairing.value as? PairingUi.EnterCode ?: return
+        val session = pairingSession ?: return
+        if (!PairingSecret.isWellFormed(code)) {
+            _pairing.value = state.copy(wrongCode = true)
+            return
+        }
+        _pairing.value = PairingUi.Verifying(state.device)
+        pairingJob = viewModelScope.launch {
+            try {
+                session.submitCode(code)
+                session.close()
+                pairingSession = null
+                // A new pairing may come with a new TV certificate; learn it again on the next connection.
+                repository.update(state.device.id) { it.copy(paired = true, certificateFingerprint = null) }
+                _pairing.value = null
+                val device = repository.device(state.device.id) ?: return@launch
+                discardClient()
+                openRemote(device)
+                if (clientWanted) connect()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: InvalidPairingCodeException) {
+                // Nothing was sent; the TV still shows the same code.
+                _pairing.value = PairingUi.EnterCode(state.device, wrongCode = true)
+            } catch (e: Exception) {
+                session.close()
+                pairingSession = null
+                _pairing.value = PairingUi.Failed(state.device, describe(e))
+            }
+        }
+    }
+
+    fun retryPairing() {
+        _pairing.value?.device?.let(::startPairing)
+    }
+
+    fun cancelPairing() {
+        cancelPairingInternal()
+        _pairing.value = null
+        if (_screen.value is Screen.Remote && clientWanted) connect()
+    }
+
+    private fun cancelPairingInternal() {
+        pairingJob?.cancel()
+        pairingJob = null
+        pairingSession?.close()
+        pairingSession = null
+    }
+
+    // endregion
+
+    // region Remote actions
+
+    fun sendKey(keyCode: Int, direction: KeyDirection = KeyDirection.SHORT) {
+        activeClient.value?.client?.sendKey(keyCode, direction)
+    }
+
+    fun launchShortcut(shortcut: AppShortcut) {
+        activeClient.value?.client?.launchAppLink(shortcut.link)
+    }
+
+    fun sendText(text: String) {
+        activeClient.value?.client?.sendText(text)
+    }
+
+    fun addShortcut(label: String, link: String) {
+        if (label.isNotBlank() && link.isNotBlank()) repository.addShortcut(AppShortcut(label.trim(), link.trim()))
+    }
+
+    fun removeShortcut(shortcut: AppShortcut) = repository.removeShortcut(shortcut)
+
+    fun setHardwareVolumeKeys(enabled: Boolean) = repository.setHardwareVolumeKeys(enabled)
+
+    /** Returns true if the phone's volume key was forwarded to the TV. */
+    fun onHardwareVolumeKey(up: Boolean): Boolean {
+        if (!handlesHardwareVolumeKeys()) return false
+        sendKey(if (up) TvKey.VOLUME_UP else TvKey.VOLUME_DOWN)
+        return true
+    }
+
+    fun handlesHardwareVolumeKeys(): Boolean =
+        _screen.value is Screen.Remote &&
+            repository.hardwareVolumeKeys.value &&
+            activeClient.value?.client?.isConnected == true
+
+    // endregion
+
+    fun describe(error: Throwable): String {
+        val res = getApplication<Application>().resources
+        return when (error) {
+            is PairingRejectedException -> when (error.status) {
+                PairingProtocol.STATUS_BAD_SECRET -> res.getString(R.string.error_pairing_bad_secret)
+                PairingProtocol.STATUS_BAD_CONFIGURATION -> res.getString(R.string.error_pairing_bad_configuration)
+                else -> res.getString(R.string.error_pairing_rejected, error.status)
+            }
+            is ConnectException -> res.getString(R.string.error_connection_refused)
+            is SocketTimeoutException -> res.getString(R.string.error_timeout)
+            is UnknownHostException -> res.getString(R.string.error_unknown_host)
+            is NoRouteToHostException -> res.getString(R.string.error_no_route)
+            else -> res.getString(R.string.error_generic, error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    override fun onCleared() {
+        cancelPairingInternal()
+        discardClient()
+        discovery.stop()
+    }
+
+    private fun TvDevice.matches(tv: DiscoveredTv) = name == tv.name || host == tv.host
+
+    private companion object {
+        const val APP_VERSION = "1.0.0"
+    }
+}

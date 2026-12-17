@@ -1,0 +1,625 @@
+package app.tvremote.ui.screens
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.Crossfade
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.FastForward
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.Gamepad
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Input
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.Menu
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
+import androidx.compose.material.icons.filled.TouchApp
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AssistChipDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleStartEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.tvremote.MainViewModel
+import app.tvremote.R
+import app.tvremote.data.AppShortcut
+import app.tvremote.protocol.ConnectionState
+import app.tvremote.protocol.KeyDirection
+import app.tvremote.protocol.TvKey
+import app.tvremote.protocol.TvState
+import app.tvremote.ui.components.DirectionLabels
+import app.tvremote.ui.components.DirectionPad
+import app.tvremote.ui.components.IconKey
+import app.tvremote.ui.components.PressBehavior
+import app.tvremote.ui.components.RemoteKey
+import app.tvremote.ui.components.Rocker
+import app.tvremote.ui.components.Touchpad
+
+/** Everything the remote screen can ask for; implemented by [MainViewModel], or by fakes in previews. */
+interface RemoteActions {
+    fun sendKey(keyCode: Int, direction: KeyDirection)
+    fun launchShortcut(shortcut: AppShortcut)
+    fun sendText(text: String)
+    fun addShortcut(label: String, link: String)
+    fun removeShortcut(shortcut: AppShortcut)
+    fun setHardwareVolumeKeys(enabled: Boolean)
+    fun pairAgain()
+    fun close()
+    fun describe(error: Throwable): String
+}
+
+@Composable
+fun RemoteScreen(viewModel: MainViewModel) {
+    val device by viewModel.currentDevice.collectAsStateWithLifecycle()
+    val connection by viewModel.connectionState.collectAsStateWithLifecycle()
+    val tv by viewModel.tvState.collectAsStateWithLifecycle()
+    val shortcuts by viewModel.shortcuts.collectAsStateWithLifecycle()
+    val hardwareVolumeKeys by viewModel.hardwareVolumeKeys.collectAsStateWithLifecycle()
+
+    LifecycleStartEffect(device?.id) {
+        viewModel.connect()
+        onStopOrDispose { viewModel.disconnect() }
+    }
+    BackHandler { viewModel.closeRemote() }
+
+    val actions = remember(viewModel) {
+        object : RemoteActions {
+            override fun sendKey(keyCode: Int, direction: KeyDirection) = viewModel.sendKey(keyCode, direction)
+            override fun launchShortcut(shortcut: AppShortcut) = viewModel.launchShortcut(shortcut)
+            override fun sendText(text: String) = viewModel.sendText(text)
+            override fun addShortcut(label: String, link: String) = viewModel.addShortcut(label, link)
+            override fun removeShortcut(shortcut: AppShortcut) = viewModel.removeShortcut(shortcut)
+            override fun setHardwareVolumeKeys(enabled: Boolean) = viewModel.setHardwareVolumeKeys(enabled)
+            override fun pairAgain() {
+                viewModel.currentDevice.value?.let(viewModel::startPairing)
+            }
+            override fun close() = viewModel.closeRemote()
+            override fun describe(error: Throwable) = viewModel.describe(error)
+        }
+    }
+
+    RemoteScreenContent(
+        deviceName = device?.name.orEmpty(),
+        connection = connection,
+        tv = tv,
+        shortcuts = shortcuts,
+        hardwareVolumeKeys = hardwareVolumeKeys,
+        actions = actions,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun RemoteScreenContent(
+    deviceName: String,
+    connection: ConnectionState,
+    tv: TvState,
+    shortcuts: List<AppShortcut>,
+    hardwareVolumeKeys: Boolean,
+    actions: RemoteActions,
+    initialTouchpadMode: Boolean = false,
+) {
+    var touchpadMode by rememberSaveable { mutableStateOf(initialTouchpadMode) }
+    var showNumpad by rememberSaveable { mutableStateOf(false) }
+    var showKeyboard by rememberSaveable { mutableStateOf(false) }
+    var showAddShortcut by rememberSaveable { mutableStateOf(false) }
+    var removingShortcut by remember { mutableStateOf<AppShortcut?>(null) }
+    var menu by remember { mutableStateOf(false) }
+
+    val connected = connection is ConnectionState.Connected
+    val onKey: (Int, KeyDirection) -> Unit = { key, direction -> actions.sendKey(key, direction) }
+    fun key(code: Int): (KeyDirection) -> Unit = { direction -> actions.sendKey(code, direction) }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                navigationIcon = {
+                    IconButton(onClick = actions::close) {
+                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back))
+                    }
+                },
+                title = {
+                    Column {
+                        Text(deviceName, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            statusLine(connection, tv),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                },
+                actions = {
+                    IconButton(onClick = { showKeyboard = true }, enabled = connected) {
+                        Icon(Icons.Filled.Keyboard, contentDescription = stringResource(R.string.remote_keyboard))
+                    }
+                    Box {
+                        IconButton(onClick = { menu = true }) {
+                            Icon(Icons.Filled.MoreVert, contentDescription = stringResource(R.string.action_more))
+                        }
+                        DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.remote_hardware_volume)) },
+                                trailingIcon = { Checkbox(checked = hardwareVolumeKeys, onCheckedChange = null) },
+                                onClick = { actions.setHardwareVolumeKeys(!hardwareVolumeKeys) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.devices_pair_again)) },
+                                onClick = {
+                                    menu = false
+                                    actions.pairAgain()
+                                },
+                            )
+                        }
+                    }
+                },
+            )
+        },
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(18.dp),
+        ) {
+            ConnectionBanner(
+                state = connection,
+                describe = actions::describe,
+                onPair = actions::pairAgain,
+            )
+
+            // Power and system keys
+            Row(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconKey(
+                    icon = Icons.Filled.PowerSettingsNew,
+                    contentDescription = stringResource(R.string.key_power),
+                    onKey = key(TvKey.POWER),
+                    behavior = PressBehavior.LongPress,
+                    containerColor = if (tv.powerOn == false) {
+                        MaterialTheme.colorScheme.surfaceContainerHighest
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    contentColor = if (tv.powerOn == false) {
+                        MaterialTheme.colorScheme.onSurface
+                    } else {
+                        MaterialTheme.colorScheme.onErrorContainer
+                    },
+                    enabled = connected,
+                )
+                Spacer(Modifier.weight(1f))
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    IconKey(Icons.Filled.Input, stringResource(R.string.key_input), key(TvKey.TV_INPUT), enabled = connected, size = 48)
+                    IconKey(Icons.Filled.Settings, stringResource(R.string.key_settings), key(TvKey.SETTINGS), enabled = connected, size = 48)
+                    RemoteKey(
+                        onKey = { if (it == KeyDirection.SHORT) showNumpad = true },
+                        contentDescription = stringResource(R.string.remote_numpad),
+                        enabled = connected,
+                        modifier = Modifier.size(48.dp),
+                    ) { Icon(Icons.Filled.Dialpad, contentDescription = null, modifier = Modifier.size(22.dp)) }
+                }
+            }
+
+            // Navigation: direction pad or touchpad
+            SingleChoiceSegmentedButtonRow(modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
+                SegmentedButton(
+                    selected = !touchpadMode,
+                    onClick = { touchpadMode = false },
+                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                    icon = { SegmentedButtonDefaults.Icon(!touchpadMode) { Icon(Icons.Filled.Gamepad, null, Modifier.size(18.dp)) } },
+                    label = { Text(stringResource(R.string.remote_mode_dpad)) },
+                )
+                SegmentedButton(
+                    selected = touchpadMode,
+                    onClick = { touchpadMode = true },
+                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                    icon = { SegmentedButtonDefaults.Icon(touchpadMode) { Icon(Icons.Filled.TouchApp, null, Modifier.size(18.dp)) } },
+                    label = { Text(stringResource(R.string.remote_mode_touchpad)) },
+                )
+            }
+
+            Crossfade(targetState = touchpadMode, label = "navMode") { touchpad ->
+                Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                    val navModifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 340.dp)
+                    if (touchpad) {
+                        Touchpad(
+                            onKey = onKey,
+                            hint = stringResource(R.string.remote_touchpad_hint),
+                            enabled = connected,
+                            modifier = navModifier,
+                        )
+                    } else {
+                        DirectionPad(
+                            onKey = onKey,
+                            labels = DirectionLabels(
+                                up = stringResource(R.string.key_up),
+                                down = stringResource(R.string.key_down),
+                                left = stringResource(R.string.key_left),
+                                right = stringResource(R.string.key_right),
+                                ok = stringResource(R.string.key_ok),
+                            ),
+                            enabled = connected,
+                            modifier = navModifier,
+                        )
+                    }
+                }
+            }
+
+            // Back / Home / Menu
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconKey(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.key_back), key(TvKey.BACK), behavior = PressBehavior.LongPress, size = 64, enabled = connected)
+                IconKey(Icons.Filled.Home, stringResource(R.string.key_home), key(TvKey.HOME), behavior = PressBehavior.LongPress, size = 64, enabled = connected)
+                IconKey(Icons.Filled.Menu, stringResource(R.string.key_menu), key(TvKey.MENU), size = 64, enabled = connected)
+            }
+
+            // Volume, media, channel
+            Row(
+                modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Rocker(
+                    label = stringResource(R.string.remote_volume_short),
+                    upKey = TvKey.VOLUME_UP,
+                    downKey = TvKey.VOLUME_DOWN,
+                    upDescription = stringResource(R.string.key_volume_up),
+                    downDescription = stringResource(R.string.key_volume_down),
+                    onKey = onKey,
+                    enabled = connected,
+                )
+                MediaCluster(onKey = ::key, muted = tv.volume?.muted == true, enabled = connected)
+                Rocker(
+                    label = stringResource(R.string.remote_channel_short),
+                    upKey = TvKey.CHANNEL_UP,
+                    downKey = TvKey.CHANNEL_DOWN,
+                    upDescription = stringResource(R.string.key_channel_up),
+                    downDescription = stringResource(R.string.key_channel_down),
+                    onKey = onKey,
+                    enabled = connected,
+                )
+            }
+
+            AnimatedVisibility(visible = tv.volume != null && connected) {
+                tv.volume?.let { volume -> VolumeIndicator(volume.level, volume.max, volume.muted) }
+            }
+
+            AppShortcuts(
+                shortcuts = shortcuts,
+                enabled = connected,
+                onLaunch = actions::launchShortcut,
+                onRemove = { removingShortcut = it },
+                onAdd = { showAddShortcut = true },
+            )
+
+            Spacer(Modifier.height(8.dp))
+        }
+    }
+
+    if (showNumpad) {
+        NumpadSheet(onKey = onKey, onDismiss = { showNumpad = false })
+    }
+    if (showKeyboard) {
+        KeyboardDialog(
+            onSend = actions::sendText,
+            onKey = { actions.sendKey(it, KeyDirection.SHORT) },
+            onDismiss = { showKeyboard = false },
+        )
+    }
+    if (showAddShortcut) {
+        AddShortcutDialog(
+            onAdd = { label, link ->
+                actions.addShortcut(label, link)
+                showAddShortcut = false
+            },
+            onDismiss = { showAddShortcut = false },
+        )
+    }
+    removingShortcut?.let { shortcut ->
+        RemoveShortcutDialog(
+            shortcut = shortcut,
+            onConfirm = {
+                actions.removeShortcut(shortcut)
+                removingShortcut = null
+            },
+            onDismiss = { removingShortcut = null },
+        )
+    }
+}
+
+@Composable
+private fun statusLine(state: ConnectionState, tv: TvState): String = when (state) {
+    ConnectionState.Connected -> {
+        val app = tv.currentApp?.let(::friendlyAppName)
+        when {
+            tv.powerOn == false -> stringResource(R.string.status_standby)
+            app != null -> stringResource(R.string.status_connected_app, app)
+            else -> stringResource(R.string.status_connected)
+        }
+    }
+    is ConnectionState.Connecting -> stringResource(R.string.status_connecting)
+    ConnectionState.Disconnected -> stringResource(R.string.status_disconnected)
+    ConnectionState.NeedsPairing -> stringResource(R.string.status_needs_pairing)
+    ConnectionState.CertificateChanged -> stringResource(R.string.status_certificate_changed)
+}
+
+private val knownApps = mapOf(
+    "com.google.android.youtube.tv" to "YouTube",
+    "com.google.android.youtube.tvkids" to "YouTube Kids",
+    "com.netflix.ninja" to "Netflix",
+    "com.amazon.amazonvideo.livingroom" to "Prime Video",
+    "com.disney.disneyplus" to "Disney+",
+    "com.spotify.tv.android" to "Spotify",
+    "com.plexapp.android" to "Plex",
+    "com.google.android.tvlauncher" to "Startseite",
+    "com.google.android.apps.tv.launcherx" to "Startseite",
+)
+
+private fun friendlyAppName(packageName: String): String = knownApps[packageName] ?: packageName
+
+@Composable
+private fun ConnectionBanner(state: ConnectionState, describe: (Throwable) -> String, onPair: () -> Unit) {
+    val content: (@Composable () -> Unit)? = when (state) {
+        is ConnectionState.Connecting -> {
+            {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                    Column {
+                        Text(stringResource(R.string.status_connecting), style = MaterialTheme.typography.titleSmall)
+                        state.lastError?.let {
+                            Text(describe(it), style = MaterialTheme.typography.bodySmall)
+                        }
+                    }
+                }
+            }
+        }
+        ConnectionState.NeedsPairing -> {
+            {
+                BannerWithAction(
+                    title = stringResource(R.string.status_needs_pairing),
+                    text = stringResource(R.string.banner_needs_pairing),
+                    action = stringResource(R.string.banner_pair_now),
+                    onAction = onPair,
+                )
+            }
+        }
+        ConnectionState.CertificateChanged -> {
+            {
+                BannerWithAction(
+                    title = stringResource(R.string.status_certificate_changed),
+                    text = stringResource(R.string.banner_certificate_changed),
+                    action = stringResource(R.string.banner_pair_now),
+                    onAction = onPair,
+                )
+            }
+        }
+        else -> null
+    }
+    AnimatedVisibility(visible = content != null) {
+        Card(
+            colors = CardDefaults.cardColors(
+                containerColor = if (state is ConnectionState.Connecting) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.errorContainer
+                },
+            ),
+            shape = RoundedCornerShape(20.dp),
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Box(Modifier.padding(16.dp)) { content?.invoke() }
+        }
+    }
+}
+
+@Composable
+private fun BannerWithAction(title: String, text: String, action: String, onAction: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, style = MaterialTheme.typography.titleSmall)
+        Text(text, style = MaterialTheme.typography.bodyMedium)
+        Button(onClick = onAction) { Text(action) }
+    }
+}
+
+@Composable
+private fun MediaCluster(onKey: (Int) -> (KeyDirection) -> Unit, muted: Boolean, enabled: Boolean) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        IconKey(
+            icon = if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+            contentDescription = stringResource(R.string.key_mute),
+            onKey = onKey(TvKey.VOLUME_MUTE),
+            size = 48,
+            enabled = enabled,
+            containerColor = if (muted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+        )
+        RemoteKey(
+            onKey = onKey(TvKey.MEDIA_PLAY_PAUSE),
+            contentDescription = stringResource(R.string.key_play_pause),
+            containerColor = MaterialTheme.colorScheme.secondaryContainer,
+            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            enabled = enabled,
+            modifier = Modifier.size(72.dp),
+        ) {
+            Row {
+                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
+                Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(26.dp))
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconKey(Icons.Filled.FastRewind, stringResource(R.string.key_rewind), onKey(TvKey.MEDIA_REWIND), size = 44, enabled = enabled)
+            IconKey(Icons.Filled.FastForward, stringResource(R.string.key_fast_forward), onKey(TvKey.MEDIA_FAST_FORWARD), size = 44, enabled = enabled)
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconKey(Icons.Filled.SkipPrevious, stringResource(R.string.key_previous), onKey(TvKey.MEDIA_PREVIOUS), size = 44, enabled = enabled)
+            IconKey(Icons.Filled.SkipNext, stringResource(R.string.key_next), onKey(TvKey.MEDIA_NEXT), size = 44, enabled = enabled)
+        }
+    }
+}
+
+@Composable
+private fun VolumeIndicator(level: Int, max: Int, muted: Boolean) {
+    Column(
+        modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row {
+            Text(
+                stringResource(R.string.remote_volume),
+                style = MaterialTheme.typography.labelLarge,
+                modifier = Modifier.weight(1f),
+            )
+            Text(
+                if (muted) stringResource(R.string.remote_muted) else "$level / $max",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { if (max > 0 && !muted) level.toFloat() / max else 0f },
+            modifier = Modifier.fillMaxWidth().height(6.dp),
+            drawStopIndicator = {},
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun AppShortcuts(
+    shortcuts: List<AppShortcut>,
+    enabled: Boolean,
+    onLaunch: (AppShortcut) -> Unit,
+    onRemove: (AppShortcut) -> Unit,
+    onAdd: () -> Unit,
+) {
+    Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+            Text(
+                stringResource(R.string.remote_apps),
+                style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.padding(start = 8.dp),
+            )
+        }
+        LazyRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            contentPadding = PaddingValues(vertical = 4.dp),
+        ) {
+            items(shortcuts, key = { it.label + it.link }) { shortcut ->
+                ShortcutChip(
+                    label = shortcut.label,
+                    enabled = enabled,
+                    onClick = { onLaunch(shortcut) },
+                    onLongClick = if (shortcut.builtIn) null else ({ onRemove(shortcut) }),
+                )
+            }
+            item {
+                AssistChip(
+                    onClick = onAdd,
+                    label = { Text(stringResource(R.string.remote_add_app)) },
+                    leadingIcon = { Icon(Icons.Filled.Add, contentDescription = null, modifier = Modifier.size(18.dp)) },
+                    colors = AssistChipDefaults.assistChipColors(containerColor = Color.Transparent),
+                )
+            }
+        }
+        Text(
+            stringResource(R.string.remote_apps_hint),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ShortcutChip(label: String, enabled: Boolean, onClick: () -> Unit, onLongClick: (() -> Unit)?) {
+    Surface(
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .combinedClickable(enabled = enabled, onClick = onClick, onLongClick = onLongClick)
+            .alpha(if (enabled) 1f else 0.38f),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.labelLarge,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+        )
+    }
+}
