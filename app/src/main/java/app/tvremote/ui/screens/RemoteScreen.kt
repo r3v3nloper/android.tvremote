@@ -380,6 +380,7 @@ fun RemoteScreenContent(
     }
     if (showAddShortcut) {
         AddShortcutDialog(
+            currentApp = tv.currentApp,
             onAdd = { label, link ->
                 actions.addShortcut(label, link)
                 showAddShortcut = false

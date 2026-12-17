@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,9 +44,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tvremote.R
 import app.tvremote.data.AppShortcut
+import app.tvremote.protocol.AppLinks
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
 import app.tvremote.ui.components.IconKey
@@ -179,7 +182,11 @@ fun KeyboardDialog(onSend: (String) -> Unit, onKey: (Int) -> Unit, onDismiss: ()
 }
 
 @Composable
-fun AddShortcutDialog(onAdd: (label: String, link: String) -> Unit, onDismiss: () -> Unit) {
+fun AddShortcutDialog(
+    currentApp: String?,
+    onAdd: (label: String, link: String) -> Unit,
+    onDismiss: () -> Unit,
+) {
     var label by rememberSaveable { mutableStateOf("") }
     var link by rememberSaveable { mutableStateOf("") }
     AlertDialog(
@@ -188,6 +195,21 @@ fun AddShortcutDialog(onAdd: (label: String, link: String) -> Unit, onDismiss: (
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.shortcut_add_text), style = MaterialTheme.typography.bodyMedium)
+                if (currentApp != null) {
+                    FilledTonalButton(
+                        onClick = {
+                            link = AppLinks.forPackage(currentApp)
+                            if (label.isBlank()) label = currentApp.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Text(
+                            stringResource(R.string.shortcut_use_current_app, currentApp),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
                 OutlinedTextField(
                     value = label,
                     onValueChange = { label = it },
@@ -199,7 +221,7 @@ fun AddShortcutDialog(onAdd: (label: String, link: String) -> Unit, onDismiss: (
                     value = link,
                     onValueChange = { link = it.trim() },
                     label = { Text(stringResource(R.string.shortcut_link)) },
-                    placeholder = { Text("https://… / market://launch?id=…") },
+                    placeholder = { Text("com.beispiel.app / https://…") },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri),
                     modifier = Modifier.fillMaxWidth(),

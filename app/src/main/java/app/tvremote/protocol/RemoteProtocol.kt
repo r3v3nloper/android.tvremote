@@ -56,7 +56,7 @@ object RemoteProtocol {
         }.toByteArray()
 
     fun appLink(link: String): ByteArray =
-        ProtoWriter().message(FIELD_APP_LINK_LAUNCH) { string(1, link) }.toByteArray()
+        ProtoWriter().message(FIELD_APP_LINK_LAUNCH) { string(1, AppLinks.normalize(link)) }.toByteArray()
 
     /** Inserts [text] at the cursor of the focused text field on the TV; the cursor ends up after it. */
     fun imeBatchEdit(imeCounter: Int, fieldCounter: Int, text: String): ByteArray =
@@ -72,6 +72,23 @@ object RemoteProtocol {
                 }
             }
         }.toByteArray()
+}
+
+/**
+ * App links may be any URI the TV can resolve (https://…, netflix://, …). A bare application ID
+ * such as `com.netflix.ninja` is turned into `market://launch?id=…`, which starts the installed app,
+ * exactly like the reference implementation does. A bare ID sent as is makes some TVs drop the connection.
+ */
+object AppLinks {
+    private const val LAUNCH_BY_ID = "market://launch?id="
+    private val SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+    fun normalize(input: String): String {
+        val trimmed = input.trim()
+        return if (SCHEME.containsMatchIn(trimmed)) trimmed else LAUNCH_BY_ID + trimmed
+    }
+
+    fun forPackage(packageName: String): String = LAUNCH_BY_ID + packageName.trim()
 }
 
 enum class KeyDirection(val wireValue: Int) {

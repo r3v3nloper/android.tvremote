@@ -100,6 +100,17 @@ class ProtoTest {
     }
 
     @Test
+    fun `bare application ids become launch links, real links pass through`() {
+        assertEquals("market://launch?id=com.ottplay.ottplay", AppLinks.normalize(" com.ottplay.ottplay "))
+        assertEquals("https://www.youtube.com", AppLinks.normalize("https://www.youtube.com"))
+        assertEquals("plex://", AppLinks.normalize("plex://"))
+        assertEquals("market://launch?id=org.xbmc.kodi", AppLinks.normalize("market://launch?id=org.xbmc.kodi"))
+        val sent = ProtoMessage.parse(RemoteProtocol.appLink("org.xbmc.kodi"))
+            .message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)!!.string(1)
+        assertEquals("market://launch?id=org.xbmc.kodi", sent)
+    }
+
+    @Test
     fun `key inject and text edit encode the expected fields`() {
         val key = ProtoMessage.parse(RemoteProtocol.keyInject(TvKey.DPAD_UP, KeyDirection.SHORT))
             .message(RemoteProtocol.FIELD_KEY_INJECT)!!

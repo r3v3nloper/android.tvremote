@@ -81,9 +81,10 @@
     <string name="keyboard_delete_on_tv">Zeichen löschen</string>
 
     <string name="shortcut_add_title">App-Verknüpfung hinzufügen</string>
-    <string name="shortcut_add_text">Ein App-Link öffnet eine App auf dem Fernseher, z. B. https://www.youtube.com oder market://launch?id=paketname.</string>
+    <string name="shortcut_add_text">Gib den Paketnamen der App ein (z. B. com.netflix.ninja) oder einen App-Link (z. B. https://www.youtube.com). Am einfachsten: die App am Fernseher öffnen und hier übernehmen.</string>
+    <string name="shortcut_use_current_app">Aktuelle App übernehmen: %1$s</string>
     <string name="shortcut_label">Name</string>
-    <string name="shortcut_link">App-Link</string>
+    <string name="shortcut_link">Paketname oder App-Link</string>
     <string name="shortcut_remove_title">„%1$s“ entfernen?</string>
     <string name="shortcut_remove">Entfernen</string>
 
