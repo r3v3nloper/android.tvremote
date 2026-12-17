@@ -126,6 +126,16 @@ class EndToEndTest {
         val link = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)!!
         assertEquals("https://www.youtube.com", link.string(1))
 
+        // Text goes to the focused field, with the counters the TV announced for it.
+        assertTrue(remote.sendText("Tatort"))
+        val edit = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_IME_BATCH_EDIT)!!
+        assertEquals(FakeTv.IME_COUNTER, edit.int(1))
+        assertEquals(FakeTv.FIELD_COUNTER, edit.int(2))
+        val info = edit.messages(3).single()
+        assertEquals(1, info.int(1))
+        val field = info.message(2)!!
+        assertEquals(listOf(6, 6, "Tatort"), listOf(field.int(1), field.int(2), field.string(3)))
+
         remote.stop()
         assertEquals(ConnectionState.Disconnected, remote.state.value)
         assertFalse(remote.sendKey(TvKey.DPAD_UP))

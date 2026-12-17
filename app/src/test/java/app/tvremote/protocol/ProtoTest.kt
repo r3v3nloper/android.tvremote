@@ -111,8 +111,8 @@ class ProtoTest {
         assertEquals(4, edit.int(1))
         assertEquals(7, edit.int(2))
         val status = edit.message(3)!!.message(2)!!
-        assertEquals(2, status.int(1))
-        assertEquals(2, status.int(2))
+        assertEquals(3, status.int(1))
+        assertEquals(3, status.int(2))
         assertEquals("abc", status.string(3))
     }
 }

@@ -76,7 +76,7 @@
     <string name="remote_add_app">Eigene</string>
     <string name="remote_apps_hint">Eigene Verknüpfungen lange drücken zum Entfernen.</string>
 
-    <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text ersetzt den Inhalt des Feldes.</string>
+    <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text wird an der Cursorposition eingefügt.</string>
     <string name="keyboard_send">Senden</string>
 
     <string name="shortcut_add_title">App-Verknüpfung hinzufügen</string>

@@ -161,12 +161,24 @@ class FakeTv : Closeable {
                 string(3, "speaker"); int(6, 100); int(7, 25); bool(8, false)
             }
         }
-        send { message(RemoteProtocol.FIELD_IME_KEY_INJECT) { message(1) { string(12, "com.netflix.ninja") } } }
+        // A real TV sends its own batch edit with stale counters, then announces the focused field.
+        send { message(RemoteProtocol.FIELD_IME_BATCH_EDIT) { int(1, 99); int(2, 98) } }
+        send {
+            message(RemoteProtocol.FIELD_IME_KEY_INJECT) {
+                message(1) { int(1, IME_COUNTER); string(12, "com.netflix.ninja") }
+                message(2) { int(1, FIELD_COUNTER); string(6, "Suche") }
+            }
+        }
         while (true) receivedRemoteMessages.add(read())
     }
 
     fun nextRemoteMessage(): ProtoMessage =
         receivedRemoteMessages.poll(5, TimeUnit.SECONDS) ?: error("TV received no message")
+
+    companion object {
+        const val IME_COUNTER = 41
+        const val FIELD_COUNTER = 7
+    }
 
     override fun close() {
         runCatching { pairingServer.close() }

@@ -58,7 +58,7 @@ object RemoteProtocol {
     fun appLink(link: String): ByteArray =
         ProtoWriter().message(FIELD_APP_LINK_LAUNCH) { string(1, link) }.toByteArray()
 
-    /** Replaces the content of the focused text field on the TV with [text]. */
+    /** Inserts [text] at the cursor of the focused text field on the TV; the cursor ends up after it. */
     fun imeBatchEdit(imeCounter: Int, fieldCounter: Int, text: String): ByteArray =
         ProtoWriter().message(FIELD_IME_BATCH_EDIT) {
             int(1, imeCounter)
@@ -66,8 +66,8 @@ object RemoteProtocol {
             message(3) { // edit_info
                 int(1, 1) // insert
                 message(2) { // text_field_status
-                    int(1, text.length - 1)
-                    int(2, text.length - 1)
+                    int(1, text.length)
+                    int(2, text.length)
                     string(3, text)
                 }
             }

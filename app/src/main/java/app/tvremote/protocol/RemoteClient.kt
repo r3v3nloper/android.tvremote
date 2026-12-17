@@ -86,6 +86,8 @@ class RemoteClient(
     @Volatile private var features = RemoteProtocol.SUPPORTED_FEATURES
     @Volatile private var imeCounter = 0
     @Volatile private var imeFieldCounter = 0
+    @Volatile private var hasImeCounter = false
+    @Volatile private var hasImeFieldCounter = false
 
     /** Incremented by every start/stop so a finished run cannot overwrite a newer state. */
     private val generation = AtomicInteger()
@@ -267,16 +269,32 @@ class RemoteClient(
                 }
             }
 
+            // The TV announces the focused text field (and the foreground app) here. Text sent later must
+            // carry this field's counters, otherwise the TV silently drops it.
             message.has(RemoteProtocol.FIELD_IME_KEY_INJECT) -> {
-                val app = message.message(RemoteProtocol.FIELD_IME_KEY_INJECT)
-                    ?.message(1)?.string(12)?.ifBlank { null }
+                val inject = message.message(RemoteProtocol.FIELD_IME_KEY_INJECT)!!
+                val appInfo = inject.message(1)
+                val app = appInfo?.string(12)?.ifBlank { null }
                 if (app != null) _tvState.update { it.copy(currentApp = app) }
+                imeCounter = appInfo?.int(1) ?: 0
+                imeFieldCounter = inject.message(2)?.int(1) ?: 0
+                hasImeCounter = imeCounter != 0
+                hasImeFieldCounter = imeFieldCounter != 0
             }
 
+            message.has(RemoteProtocol.FIELD_IME_SHOW_REQUEST) -> {
+                val status = message.message(RemoteProtocol.FIELD_IME_SHOW_REQUEST)?.message(2)
+                if (status != null) {
+                    imeFieldCounter = status.int(1)
+                    hasImeFieldCounter = true
+                }
+            }
+
+            // Fallback only: some TVs report the counters solely through their own batch edits.
             message.has(RemoteProtocol.FIELD_IME_BATCH_EDIT) -> {
                 val edit = message.message(RemoteProtocol.FIELD_IME_BATCH_EDIT)!!
-                imeCounter = edit.int(1)
-                imeFieldCounter = edit.int(2)
+                if (!hasImeCounter) imeCounter = edit.int(1)
+                if (!hasImeFieldCounter) imeFieldCounter = edit.int(2)
             }
 
             message.has(RemoteProtocol.FIELD_ERROR) -> log("TV reported an error: ${message.fieldNumbers}")

@@ -139,11 +139,16 @@ fun KeyboardDialog(onSend: (String) -> Unit, onKey: (Int) -> Unit, onDismiss: ()
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(onSend = {
-                        onSend(text)
-                        onKey(TvKey.ENTER)
+                        if (text.isNotEmpty()) {
+                            onSend(text)
+                            text = ""
+                        }
                     }),
                     trailingIcon = {
-                        IconButton(onClick = { onSend(text) }, enabled = text.isNotEmpty()) {
+                        IconButton(onClick = {
+                            onSend(text)
+                            text = ""
+                        }, enabled = text.isNotEmpty()) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keyboard_send))
                         }
                     },
