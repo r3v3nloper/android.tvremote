@@ -12,14 +12,14 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
-import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -127,6 +127,17 @@ fun KeyboardDialog(onSend: (String) -> Unit, onKey: (Int) -> Unit, onDismiss: ()
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
 
+    // Every way of confirming (send arrow, the button, the phone keyboard's enter key) sends the text.
+    // A TV-side ENTER key is deliberately not offered: with the TV's on-screen keyboard focused it
+    // just clicks the focused key, like OK.
+    val send = {
+        if (text.isNotEmpty()) {
+            onSend(text)
+            text = ""
+        }
+    }
+    val sendAction = KeyboardActions(onSend = { send() }, onDone = { send() }, onGo = { send() }, onSearch = { send() })
+
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.remote_keyboard)) },
@@ -138,30 +149,25 @@ fun KeyboardDialog(onSend: (String) -> Unit, onKey: (Int) -> Unit, onDismiss: ()
                     onValueChange = { text = it },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = {
-                        if (text.isNotEmpty()) {
-                            onSend(text)
-                            text = ""
-                        }
-                    }),
+                    keyboardActions = sendAction,
                     trailingIcon = {
-                        IconButton(onClick = {
-                            onSend(text)
-                            text = ""
-                        }, enabled = text.isNotEmpty()) {
+                        IconButton(onClick = send, enabled = text.isNotEmpty()) {
                             Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keyboard_send))
                         }
                     },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilledTonalButton(onClick = { onKey(TvKey.DEL) }) {
-                        Icon(Icons.AutoMirrored.Filled.Backspace, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(stringResource(R.string.key_delete), modifier = Modifier.padding(start = 8.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    FilledTonalIconButton(onClick = { onKey(TvKey.DEL) }) {
+                        Icon(
+                            Icons.AutoMirrored.Filled.Backspace,
+                            contentDescription = stringResource(R.string.keyboard_delete_on_tv),
+                            modifier = Modifier.size(20.dp),
+                        )
                     }
-                    FilledTonalButton(onClick = { onKey(TvKey.ENTER) }) {
-                        Icon(Icons.AutoMirrored.Filled.KeyboardReturn, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(stringResource(R.string.key_enter), modifier = Modifier.padding(start = 8.dp))
+                    Button(onClick = send, enabled = text.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.keyboard_send), modifier = Modifier.padding(start = 8.dp))
                     }
                 }
             }

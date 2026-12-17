@@ -76,8 +76,9 @@
     <string name="remote_add_app">Eigene</string>
     <string name="remote_apps_hint">Eigene Verknüpfungen lange drücken zum Entfernen.</string>
 
-    <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text wird an der Cursorposition eingefügt.</string>
-    <string name="keyboard_send">Senden</string>
+    <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text wird an der Cursorposition eingefügt. Zum Starten der Suche danach das Ergebnis mit dem Steuerkreuz auswählen.</string>
+    <string name="keyboard_send">An TV senden</string>
+    <string name="keyboard_delete_on_tv">Zeichen löschen</string>
 
     <string name="shortcut_add_title">App-Verknüpfung hinzufügen</string>
     <string name="shortcut_add_text">Ein App-Link öffnet eine App auf dem Fernseher, z. B. https://www.youtube.com oder market://launch?id=paketname.</string>
@@ -110,7 +111,6 @@
     <string name="key_next">Nächster Titel</string>
     <string name="key_info">Info</string>
     <string name="key_delete">Löschen</string>
-    <string name="key_enter">Eingabe</string>
     <string name="key_guide">Programmführer</string>
     <string name="key_captions">Untertitel</string>
     <string name="key_red">Rot</string>
