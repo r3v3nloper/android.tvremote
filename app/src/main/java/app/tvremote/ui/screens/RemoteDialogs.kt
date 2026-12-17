@@ -7,13 +7,19 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
+import androidx.compose.material.icons.filled.VerticalAlignTop
 import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
@@ -48,6 +54,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.tvremote.R
 import app.tvremote.data.AppShortcut
+import app.tvremote.data.missingBuiltIns
 import app.tvremote.protocol.AppLinks
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
@@ -237,13 +244,73 @@ fun AddShortcutDialog(
     )
 }
 
+/** Reorder, remove and restore app shortcuts. The first entries appear first on the remote. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun RemoveShortcutDialog(shortcut: AppShortcut, onConfirm: () -> Unit, onDismiss: () -> Unit) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.shortcut_remove_title, shortcut.label)) },
-        text = { Text(shortcut.link) },
-        confirmButton = { TextButton(onClick = onConfirm) { Text(stringResource(R.string.shortcut_remove)) } },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) } },
-    )
+fun ShortcutEditorSheet(
+    shortcuts: List<AppShortcut>,
+    onMove: (from: Int, to: Int) -> Unit,
+    onRemove: (AppShortcut) -> Unit,
+    onRestore: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                stringResource(R.string.shortcuts_edit_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            Text(
+                stringResource(R.string.shortcuts_edit_hint),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp),
+            )
+            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                itemsIndexed(shortcuts, key = { _, s -> s.builtIn.toString() + s.label + s.link }) { index, shortcut ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .animateItem()
+                            .padding(start = 24.dp, end = 8.dp),
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text(shortcut.label, style = MaterialTheme.typography.bodyLarge, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text(
+                                shortcut.link,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
+                        }
+                        IconButton(onClick = { onMove(index, 0) }, enabled = index > 0) {
+                            Icon(Icons.Filled.VerticalAlignTop, contentDescription = stringResource(R.string.shortcuts_move_first))
+                        }
+                        IconButton(onClick = { onMove(index, index - 1) }, enabled = index > 0) {
+                            Icon(Icons.Filled.KeyboardArrowUp, contentDescription = stringResource(R.string.shortcuts_move_up))
+                        }
+                        IconButton(onClick = { onMove(index, index + 1) }, enabled = index < shortcuts.lastIndex) {
+                            Icon(Icons.Filled.KeyboardArrowDown, contentDescription = stringResource(R.string.shortcuts_move_down))
+                        }
+                        IconButton(onClick = { onRemove(shortcut) }) {
+                            Icon(Icons.Filled.DeleteOutline, contentDescription = stringResource(R.string.shortcut_remove))
+                        }
+                    }
+                }
+            }
+            if (shortcuts.missingBuiltIns().isNotEmpty()) {
+                TextButton(onClick = onRestore, modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Text(stringResource(R.string.shortcuts_restore))
+                }
+            }
+        }
+    }
 }

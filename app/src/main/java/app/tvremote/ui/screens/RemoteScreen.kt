@@ -28,6 +28,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.Dialpad
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FastForward
 import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.Gamepad
@@ -66,6 +67,7 @@ import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -105,6 +107,8 @@ interface RemoteActions {
     fun sendText(text: String)
     fun addShortcut(label: String, link: String)
     fun removeShortcut(shortcut: AppShortcut)
+    fun moveShortcut(from: Int, to: Int)
+    fun restoreBuiltInShortcuts()
     fun setHardwareVolumeKeys(enabled: Boolean)
     fun pairAgain()
     fun close()
@@ -132,6 +136,8 @@ fun RemoteScreen(viewModel: MainViewModel) {
             override fun sendText(text: String) = viewModel.sendText(text)
             override fun addShortcut(label: String, link: String) = viewModel.addShortcut(label, link)
             override fun removeShortcut(shortcut: AppShortcut) = viewModel.removeShortcut(shortcut)
+            override fun moveShortcut(from: Int, to: Int) = viewModel.moveShortcut(from, to)
+            override fun restoreBuiltInShortcuts() = viewModel.restoreBuiltInShortcuts()
             override fun setHardwareVolumeKeys(enabled: Boolean) = viewModel.setHardwareVolumeKeys(enabled)
             override fun pairAgain() {
                 viewModel.currentDevice.value?.let(viewModel::startPairing)
@@ -166,7 +172,7 @@ fun RemoteScreenContent(
     var showNumpad by rememberSaveable { mutableStateOf(false) }
     var showKeyboard by rememberSaveable { mutableStateOf(false) }
     var showAddShortcut by rememberSaveable { mutableStateOf(false) }
-    var removingShortcut by remember { mutableStateOf<AppShortcut?>(null) }
+    var editingShortcuts by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
     val connected = connection is ConnectionState.Connected
@@ -360,7 +366,7 @@ fun RemoteScreenContent(
                 shortcuts = shortcuts,
                 enabled = connected,
                 onLaunch = actions::launchShortcut,
-                onRemove = { removingShortcut = it },
+                onEdit = { editingShortcuts = true },
                 onAdd = { showAddShortcut = true },
             )
 
@@ -388,14 +394,13 @@ fun RemoteScreenContent(
             onDismiss = { showAddShortcut = false },
         )
     }
-    removingShortcut?.let { shortcut ->
-        RemoveShortcutDialog(
-            shortcut = shortcut,
-            onConfirm = {
-                actions.removeShortcut(shortcut)
-                removingShortcut = null
-            },
-            onDismiss = { removingShortcut = null },
+    if (editingShortcuts) {
+        ShortcutEditorSheet(
+            shortcuts = shortcuts,
+            onMove = actions::moveShortcut,
+            onRemove = actions::removeShortcut,
+            onRestore = actions::restoreBuiltInShortcuts,
+            onDismiss = { editingShortcuts = false },
         )
     }
 }
@@ -564,7 +569,7 @@ private fun AppShortcuts(
     shortcuts: List<AppShortcut>,
     enabled: Boolean,
     onLaunch: (AppShortcut) -> Unit,
-    onRemove: (AppShortcut) -> Unit,
+    onEdit: () -> Unit,
     onAdd: () -> Unit,
 ) {
     Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -573,19 +578,23 @@ private fun AppShortcuts(
             Text(
                 stringResource(R.string.remote_apps),
                 style = MaterialTheme.typography.titleSmall,
-                modifier = Modifier.padding(start = 8.dp),
+                modifier = Modifier.padding(start = 8.dp).weight(1f),
             )
+            TextButton(onClick = onEdit) {
+                Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                Text(stringResource(R.string.shortcuts_edit), modifier = Modifier.padding(start = 6.dp))
+            }
         }
         LazyRow(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             contentPadding = PaddingValues(vertical = 4.dp),
         ) {
-            items(shortcuts, key = { it.label + it.link }) { shortcut ->
+            items(shortcuts, key = { it.builtIn.toString() + it.label + it.link }) { shortcut ->
                 ShortcutChip(
                     label = shortcut.label,
                     enabled = enabled,
                     onClick = { onLaunch(shortcut) },
-                    onLongClick = if (shortcut.builtIn) null else ({ onRemove(shortcut) }),
+                    onLongClick = onEdit,
                 )
             }
             item {

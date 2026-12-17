@@ -74,7 +74,14 @@
     <string name="remote_hardware_volume">Lautstärketasten des Handys nutzen</string>
     <string name="remote_apps">Apps</string>
     <string name="remote_add_app">Eigene</string>
-    <string name="remote_apps_hint">Eigene Verknüpfungen lange drücken zum Entfernen.</string>
+    <string name="remote_apps_hint">Lange drücken zum Sortieren oder Entfernen.</string>
+    <string name="shortcuts_edit">Anordnen</string>
+    <string name="shortcuts_edit_title">Apps anordnen</string>
+    <string name="shortcuts_edit_hint">Die Reihenfolge hier ist die Reihenfolge auf der Fernbedienung.</string>
+    <string name="shortcuts_move_first">Ganz nach vorne</string>
+    <string name="shortcuts_move_up">Nach vorne</string>
+    <string name="shortcuts_move_down">Nach hinten</string>
+    <string name="shortcuts_restore">Entfernte Standard-Apps wiederherstellen</string>
 
     <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text wird an der Cursorposition eingefügt. Zum Starten der Suche danach das Ergebnis mit dem Steuerkreuz auswählen.</string>
     <string name="keyboard_send">An TV senden</string>
@@ -85,7 +92,6 @@
     <string name="shortcut_use_current_app">Aktuelle App übernehmen: %1$s</string>
     <string name="shortcut_label">Name</string>
     <string name="shortcut_link">Paketname oder App-Link</string>
-    <string name="shortcut_remove_title">„%1$s“ entfernen?</string>
     <string name="shortcut_remove">Entfernen</string>
 
     <!-- Key descriptions (accessibility) -->

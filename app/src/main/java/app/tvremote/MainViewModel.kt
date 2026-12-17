@@ -6,7 +6,6 @@ import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import app.tvremote.data.AppShortcut
-import app.tvremote.data.BuiltInShortcuts
 import app.tvremote.data.TvDevice
 import app.tvremote.discovery.DiscoveredTv
 import app.tvremote.discovery.TvDiscovery
@@ -77,9 +76,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val searching: StateFlow<Boolean> = discovery.searching
 
-    val shortcuts: StateFlow<List<AppShortcut>> = repository.customShortcuts
-        .map { BuiltInShortcuts.all + it }
-        .stateIn(viewModelScope, SharingStarted.Eagerly, BuiltInShortcuts.all)
+    val shortcuts: StateFlow<List<AppShortcut>> = repository.shortcuts
 
     val hardwareVolumeKeys: StateFlow<Boolean> = repository.hardwareVolumeKeys
 
@@ -330,6 +327,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun removeShortcut(shortcut: AppShortcut) = repository.removeShortcut(shortcut)
+
+    fun moveShortcut(from: Int, to: Int) = repository.moveShortcut(from, to)
+
+    fun restoreBuiltInShortcuts() = repository.restoreBuiltInShortcuts()
 
     fun setHardwareVolumeKeys(enabled: Boolean) = repository.setHardwareVolumeKeys(enabled)
 

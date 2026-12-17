@@ -21,6 +21,16 @@ data class TvDevice(
 /** A button that opens an app on the TV through an app link (deep link). */
 data class AppShortcut(val label: String, val link: String, val builtIn: Boolean = false)
 
+/** Returns a copy with the element at [from] moved to index [to]; out-of-range moves change nothing. */
+fun <T> List<T>.moved(from: Int, to: Int): List<T> {
+    if (from !in indices || to !in indices || from == to) return this
+    return toMutableList().apply { add(to, removeAt(from)) }
+}
+
+/** Built-in shortcuts the user removed, in their default order (to offer restoring them). */
+fun List<AppShortcut>.missingBuiltIns(): List<AppShortcut> =
+    BuiltInShortcuts.all.filter { builtIn -> none { it.link == builtIn.link } }
+
 object BuiltInShortcuts {
     val all = listOf(
         AppShortcut("YouTube", "https://www.youtube.com", builtIn = true),

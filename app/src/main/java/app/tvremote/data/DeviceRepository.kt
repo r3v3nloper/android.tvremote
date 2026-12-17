@@ -9,7 +9,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
 
-/** Saved TVs, custom app shortcuts and settings, persisted in SharedPreferences. */
+/** Saved TVs, the user's ordered app shortcuts and settings, persisted in SharedPreferences. */
 class DeviceRepository(context: Context) {
     private val prefs = context.getSharedPreferences("devices", Context.MODE_PRIVATE)
 
@@ -17,7 +17,8 @@ class DeviceRepository(context: Context) {
     val devices: StateFlow<List<TvDevice>> = _devices.asStateFlow()
 
     private val _shortcuts = MutableStateFlow(loadShortcuts())
-    val customShortcuts: StateFlow<List<AppShortcut>> = _shortcuts.asStateFlow()
+    /** All app shortcuts in the order the user chose, built-in ones included. */
+    val shortcuts: StateFlow<List<AppShortcut>> = _shortcuts.asStateFlow()
 
     private val _hardwareVolumeKeys = MutableStateFlow(prefs.getBoolean(KEY_HW_VOLUME, true))
     val hardwareVolumeKeys: StateFlow<Boolean> = _hardwareVolumeKeys.asStateFlow()
@@ -38,6 +39,10 @@ class DeviceRepository(context: Context) {
     fun addShortcut(shortcut: AppShortcut) = mutateShortcuts { it + shortcut.copy(builtIn = false) }
 
     fun removeShortcut(shortcut: AppShortcut) = mutateShortcuts { list -> list.filterNot { it == shortcut } }
+
+    fun moveShortcut(from: Int, to: Int) = mutateShortcuts { it.moved(from, to) }
+
+    fun restoreBuiltInShortcuts() = mutateShortcuts { it + it.missingBuiltIns() }
 
     fun setHardwareVolumeKeys(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_HW_VOLUME, enabled) }
@@ -69,8 +74,8 @@ class DeviceRepository(context: Context) {
     private fun mutateShortcuts(transform: (List<AppShortcut>) -> List<AppShortcut>) {
         val updated = transform(_shortcuts.value)
         val json = JSONArray()
-        updated.forEach { json.put(JSONObject().put("label", it.label).put("link", it.link)) }
-        prefs.edit { putString(KEY_SHORTCUTS, json.toString()) }
+        updated.forEach { json.put(JSONObject().put("label", it.label).put("link", it.link).put("builtIn", it.builtIn)) }
+        prefs.edit { putString(KEY_SHORTCUT_ORDER, json.toString()) }
         _shortcuts.value = updated
     }
 
@@ -87,8 +92,15 @@ class DeviceRepository(context: Context) {
         )
     }
 
-    private fun loadShortcuts(): List<AppShortcut> = parseArray(prefs.getString(KEY_SHORTCUTS, null)) { o ->
-        AppShortcut(o.getString("label"), o.getString("link"))
+    private fun loadShortcuts(): List<AppShortcut> {
+        prefs.getString(KEY_SHORTCUT_ORDER, null)?.let { raw ->
+            return parseArray(raw) { o -> AppShortcut(o.getString("label"), o.getString("link"), o.optBoolean("builtIn")) }
+        }
+        // First start after the update: built-ins first, then the custom ones saved by older versions.
+        val legacyCustom = parseArray(prefs.getString(KEY_SHORTCUTS, null)) { o ->
+            AppShortcut(o.getString("label"), o.getString("link"))
+        }
+        return BuiltInShortcuts.all + legacyCustom
     }
 
     private fun <T> parseArray(raw: String?, parse: (JSONObject) -> T): List<T> {
@@ -101,7 +113,8 @@ class DeviceRepository(context: Context) {
 
     private companion object {
         const val KEY_DEVICES = "devices"
-        const val KEY_SHORTCUTS = "shortcuts"
+        const val KEY_SHORTCUTS = "shortcuts" // custom shortcuts only, before they could be ordered
+        const val KEY_SHORTCUT_ORDER = "shortcut_order"
         const val KEY_HW_VOLUME = "hardware_volume_keys"
     }
 }

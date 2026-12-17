@@ -33,6 +33,8 @@ object PreviewData {
         override fun sendText(text: String) = Unit
         override fun addShortcut(label: String, link: String) = Unit
         override fun removeShortcut(shortcut: AppShortcut) = Unit
+        override fun moveShortcut(from: Int, to: Int) = Unit
+        override fun restoreBuiltInShortcuts() = Unit
         override fun setHardwareVolumeKeys(enabled: Boolean) = Unit
         override fun pairAgain() = Unit
         override fun close() = Unit
