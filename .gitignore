@@ -9,3 +9,9 @@
 .externalNativeBuild/
 .cxx/
 .kotlin/
+
+# Release signing: keep the key and its passwords out of git
+keystore.properties
+*.jks
+*.keystore
+/release/
