@@ -135,6 +135,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { it?.client?.imeField ?: flowOf(null) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, null)
 
+    private val _keyboardDismissal = MutableStateFlow(0L)
+
+    /** Increases each time the TV reports that no text field has focus any more. */
+    val keyboardDismissal: StateFlow<Long> = _keyboardDismissal.asStateFlow()
+
     private val _keyboardRequest = MutableStateFlow(0L)
 
     /** Increases each time the TV asks for a keyboard (a text field got focus on the TV). */
@@ -161,6 +166,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             activeClient.flatMapLatest { it?.client?.keyboardRequests ?: emptyFlow() }
                 .collect { _keyboardRequest.value++ }
+        }
+        viewModelScope.launch {
+            activeClient.flatMapLatest { it?.client?.keyboardDismissals ?: emptyFlow() }
+                .collect { _keyboardDismissal.value++ }
         }
         // Remember when a TV stopped accepting us, so the list shows it as not paired.
         viewModelScope.launch {

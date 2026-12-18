@@ -128,6 +128,14 @@ class RemoteClient(
     /** Emits whenever the TV asks for a keyboard, i.e. the user focused a text field on the TV. */
     val keyboardRequests: SharedFlow<ImeField> = _keyboardRequests.asSharedFlow()
 
+    private val _keyboardDismissals = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+
+    /** Emits when the TV reports that no text field has focus any more. */
+    val keyboardDismissals: SharedFlow<Unit> = _keyboardDismissals.asSharedFlow()
+
+    /** Field counter of the last keyboard request, so one focused field asks only once. */
+    @Volatile private var lastRequestedField = 0
+
     @Volatile private var pin: String? = pinnedFingerprint
     @Volatile private var connection: Connection? = null
     @Volatile private var features = RemoteProtocol.SUPPORTED_FEATURES
@@ -433,7 +441,23 @@ class RemoteClient(
                 imeFieldCounter = status?.int(1) ?: 0
                 hasImeCounter = imeCounter != 0
                 hasImeFieldCounter = imeFieldCounter != 0
-                if (status != null) _imeField.value = status.toImeField()
+                if (status != null && imeFieldCounter != 0) {
+                    // Many TVs never send remote_ime_show_request: a key inject that carries a text
+                    // field (with its own counter) is how they say "a text field got focus".
+                    val field = status.toImeField()
+                    _imeField.value = field
+                    if (imeFieldCounter != lastRequestedField) {
+                        lastRequestedField = imeFieldCounter
+                        _keyboardRequests.tryEmit(field)
+                    }
+                } else {
+                    // Focus left the text field (e.g. another app came to the front).
+                    _imeField.value = null
+                    if (lastRequestedField != 0) {
+                        lastRequestedField = 0
+                        _keyboardDismissals.tryEmit(Unit)
+                    }
+                }
             }
 
             // The TV wants a keyboard: a text field got focus. Its status carries the current content.
@@ -445,6 +469,7 @@ class RemoteClient(
                 }
                 val field = status?.toImeField() ?: _imeField.value ?: ImeField("", 0, 0, "")
                 _imeField.value = field
+                lastRequestedField = imeFieldCounter
                 _keyboardRequests.tryEmit(field)
             }
 

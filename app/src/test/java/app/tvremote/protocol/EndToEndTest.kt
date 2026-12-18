@@ -98,6 +98,7 @@ class EndToEndTest {
         var learnedPin: String? = null
         val remote = client(identity, learned = { learnedPin = it })
         val keyboardRequest = scope.async(start = CoroutineStart.UNDISPATCHED) { remote.keyboardRequests.first() }
+        val keyboardDismissal = scope.async(start = CoroutineStart.UNDISPATCHED) { remote.keyboardDismissals.first() }
         remote.start()
 
         withTimeout(10_000) { remote.state.first { it == ConnectionState.Connected } }
@@ -153,6 +154,11 @@ class EndToEndTest {
             withTimeout(5_000) { while (tv.fieldText != next) delay(10) }
         }
         assertEquals("imx", remote.imeField.value?.value)
+
+        // Another app comes to the front: no text field any more, the phone keyboard can close.
+        remote.launchApp(AppLinks.launchCandidates("com.example.other")[1], attemptTimeoutMs = 2_000)
+        withTimeout(5_000) { keyboardDismissal.await() }
+        assertEquals(null, remote.imeField.value)
 
         remote.stop()
         assertEquals(ConnectionState.Disconnected, remote.state.value)

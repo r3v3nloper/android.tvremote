@@ -143,6 +143,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
     val hardwareVolumeKeys by viewModel.hardwareVolumeKeys.collectAsStateWithLifecycle()
     val imeField by viewModel.imeField.collectAsStateWithLifecycle()
     val keyboardRequest by viewModel.keyboardRequest.collectAsStateWithLifecycle()
+    val keyboardDismissal by viewModel.keyboardDismissal.collectAsStateWithLifecycle()
     val autoKeyboard by viewModel.autoKeyboard.collectAsStateWithLifecycle()
     val liveTyping by viewModel.liveTyping.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
@@ -189,7 +190,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
         tv = tv,
         shortcuts = shortcuts,
         hardwareVolumeKeys = hardwareVolumeKeys,
-        keyboard = KeyboardUi(imeField, keyboardRequest, autoKeyboard, liveTyping),
+        keyboard = KeyboardUi(imeField, keyboardRequest, autoKeyboard, liveTyping, keyboardDismissal),
         notice = notice,
         lastLaunch = lastLaunch,
         adbEnabled = device?.adbEnabled == true,
@@ -207,6 +208,8 @@ data class KeyboardUi(
     val request: Long = 0,
     val autoOpen: Boolean = true,
     val live: Boolean = true,
+    /** Increases every time the TV reports that no text field has focus any more. */
+    val dismissal: Long = 0,
 )
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -241,6 +244,7 @@ fun RemoteScreenContent(
     var showKeyboard by rememberSaveable { mutableStateOf(false) }
     // Which keyboard request the open dialog belongs to; a new one (another field) resets its text.
     var keyboardSession by rememberSaveable { mutableStateOf(0L) }
+    var openedAutomatically by rememberSaveable { mutableStateOf(false) }
 
     // Open the phone keyboard as soon as the TV focuses a text field. Only requests that arrive while
     // this screen is shown count, so coming back to the remote does not reopen an old one.
@@ -248,10 +252,19 @@ fun RemoteScreenContent(
     LaunchedEffect(keyboard.request) {
         if (keyboard.request > handledRequest) {
             handledRequest = keyboard.request
-            if (keyboard.autoOpen && connection is ConnectionState.Connected) {
+            if (keyboard.autoOpen && connection is ConnectionState.Connected && !showKeyboard) {
                 keyboardSession = keyboard.request
+                openedAutomatically = true
                 showKeyboard = true
             }
+        }
+    }
+    // Close the keyboard when the TV says the text field lost focus (only if it opened by itself).
+    var handledDismissal by rememberSaveable { mutableStateOf(keyboard.dismissal) }
+    LaunchedEffect(keyboard.dismissal) {
+        if (keyboard.dismissal > handledDismissal) {
+            handledDismissal = keyboard.dismissal
+            if (showKeyboard && openedAutomatically) showKeyboard = false
         }
     }
     var showAddShortcut by rememberSaveable { mutableStateOf(false) }
@@ -288,6 +301,7 @@ fun RemoteScreenContent(
                 actions = {
                     IconButton(onClick = {
                         keyboardSession = keyboard.request
+                        openedAutomatically = false
                         showKeyboard = true
                     }, enabled = connected) {
                         Icon(Icons.Filled.Keyboard, contentDescription = stringResource(R.string.remote_keyboard))

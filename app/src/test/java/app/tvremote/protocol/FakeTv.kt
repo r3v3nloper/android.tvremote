@@ -173,15 +173,12 @@ class FakeTv : Closeable {
         send {
             message(RemoteProtocol.FIELD_IME_KEY_INJECT) {
                 message(1) { int(1, IME_COUNTER); string(12, "com.netflix.ninja") }
-                message(2) { int(1, FIELD_COUNTER); string(6, "Suche") }
-            }
-        }
-        // The user focuses the search field, which already contains "Ta": the TV asks for a keyboard.
-        send {
-            message(RemoteProtocol.FIELD_IME_SHOW_REQUEST) {
+                // Like the projector in the field: the focused search field arrives here, no show request.
                 message(2) { int(1, FIELD_COUNTER); string(2, "Ta"); int(3, 2); int(4, 2); string(6, "Suche") }
             }
         }
+        // ...followed by the TV's own empty batch edit with unrelated counters.
+        send { message(RemoteProtocol.FIELD_IME_BATCH_EDIT) { int(1, 1); int(2, 1) } }
         while (true) {
             val message = read()
             // Like a TV whose Play Store no longer forwards market://launch: only intent links start apps.
