@@ -83,7 +83,9 @@ class DeviceRepository(context: Context) {
                     .put("pairingPort", d.pairingPort)
                     .put("paired", d.paired)
                     .put("fingerprint", d.certificateFingerprint ?: JSONObject.NULL)
-                    .put("lastUsed", d.lastUsed),
+                    .put("lastUsed", d.lastUsed)
+                    .put("adbEnabled", d.adbEnabled)
+                    .put("adbPort", d.adbPort),
             )
         }
         prefs.edit { putString(KEY_DEVICES, json.toString()) }
@@ -109,6 +111,8 @@ class DeviceRepository(context: Context) {
             paired = o.optBoolean("paired", false),
             certificateFingerprint = if (o.isNull("fingerprint")) null else o.optString("fingerprint"),
             lastUsed = o.optLong("lastUsed", 0L),
+            adbEnabled = o.optBoolean("adbEnabled", false),
+            adbPort = o.optInt("adbPort", TvDevice.DEFAULT_ADB_PORT),
         )
     }
 

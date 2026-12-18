@@ -123,6 +123,7 @@ interface RemoteActions {
     fun close()
     fun describe(error: Throwable): String
     fun consumeNotice()
+    fun setAdbEnabled(enabled: Boolean)
 }
 
 @Composable
@@ -164,6 +165,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
             override fun close() = viewModel.closeRemote()
             override fun describe(error: Throwable) = viewModel.describe(error)
             override fun consumeNotice() = viewModel.consumeNotice()
+            override fun setAdbEnabled(enabled: Boolean) = viewModel.setAdbEnabled(enabled)
         }
     }
 
@@ -176,6 +178,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
         keyboard = KeyboardUi(imeField, keyboardRequest, autoKeyboard, liveTyping),
         notice = notice,
         lastLaunch = lastLaunch,
+        adbEnabled = device?.adbEnabled == true,
         actions = actions,
     )
 }
@@ -201,6 +204,7 @@ fun RemoteScreenContent(
     keyboard: KeyboardUi = KeyboardUi(),
     notice: String? = null,
     lastLaunch: List<LaunchStep> = emptyList(),
+    adbEnabled: Boolean = false,
     initialTouchpadMode: Boolean = false,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -279,6 +283,14 @@ fun RemoteScreenContent(
                                 text = { Text(stringResource(R.string.remote_auto_keyboard)) },
                                 trailingIcon = { Checkbox(checked = keyboard.autoOpen, onCheckedChange = null) },
                                 onClick = { actions.setAutoKeyboard(!keyboard.autoOpen) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.adb_menu)) },
+                                trailingIcon = { Checkbox(checked = adbEnabled, onCheckedChange = null) },
+                                onClick = {
+                                    menu = false
+                                    actions.setAdbEnabled(!adbEnabled)
+                                },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.device_info)) },

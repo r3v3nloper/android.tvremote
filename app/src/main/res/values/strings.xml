@@ -149,4 +149,14 @@
     <string name="launch_step_dropped">Fernseher hat die Verbindung getrennt</string>
     <string name="launch_step_nothing">keine Reaktion (im Vordergrund: %1$s)</string>
     <string name="launch_step_not_connected">nicht verbunden</string>
+
+    <!-- ADB -->
+    <string name="adb_menu">Apps über ADB starten</string>
+    <string name="adb_connecting">Verbinde per ADB mit %1$s:%2$d …</string>
+    <string name="adb_confirm_on_tv">Bitte am Fernseher bestätigen: „USB-Debugging zulassen?“ – am besten mit Häkchen bei „Immer zulassen“.</string>
+    <string name="adb_ready">ADB ist eingerichtet. Apps werden jetzt direkt gestartet.</string>
+    <string name="adb_unreachable">ADB nicht erreichbar. Ist „Netzwerk-Debugging“ / „ADB-Debugging“ in den Entwickleroptionen des Fernsehers an?</string>
+    <string name="adb_not_allowed">Der Fernseher hat den ADB-Zugriff nicht erlaubt (oder die Frage wurde nicht rechtzeitig bestätigt).</string>
+    <string name="adb_error">ADB-Fehler: %1$s</string>
+    <string name="adb_app_not_found">„%1$s“ (%2$s) ist auf dem Fernseher nicht installiert oder hat keinen Starteintrag.</string>
 </resources>

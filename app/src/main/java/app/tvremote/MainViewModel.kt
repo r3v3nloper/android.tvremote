@@ -9,6 +9,10 @@ import app.tvremote.data.AppShortcut
 import app.tvremote.data.TvDevice
 import app.tvremote.discovery.DiscoveredTv
 import app.tvremote.discovery.TvDiscovery
+import app.tvremote.protocol.AdbAuthRejectedException
+import app.tvremote.protocol.AdbClient
+import app.tvremote.protocol.AdbCommands
+import app.tvremote.protocol.AppLinks
 import app.tvremote.protocol.ConnectionState
 import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.InvalidPairingCodeException
@@ -341,6 +345,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var launchJob: Job? = null
 
     fun launchShortcut(shortcut: AppShortcut) {
+        val device = currentDevice.value
+        val packageName = AppLinks.packageOf(shortcut.link)
+        if (device != null && device.adbEnabled && packageName != null) {
+            launchJob?.cancel()
+            launchJob = viewModelScope.launch { launchWithAdb(device, shortcut, packageName) }
+            return
+        }
         val client = activeClient.value?.client ?: return
         launchJob?.cancel()
         launchJob = viewModelScope.launch {
@@ -357,6 +368,66 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
     }
+
+    // region ADB
+
+    private suspend fun adbClient(device: TvDevice): AdbClient {
+        val identity = withContext(Dispatchers.IO) { identityStore.get() }
+        val name = "tvremote@" + Build.MODEL.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        return AdbClient(device.host, device.adbPort, identity.privateKey, identity.publicKey, name)
+    }
+
+    private val askToConfirm: () -> Unit = {
+        _notice.value = getApplication<Application>().getString(R.string.adb_confirm_on_tv)
+    }
+
+    private suspend fun launchWithAdb(device: TvDevice, shortcut: AppShortcut, packageName: String) {
+        val res = getApplication<Application>().resources
+        try {
+            val adb = adbClient(device)
+            val launched = AdbCommands.launched(adb.shell(AdbCommands.launchTvApp(packageName), onConfirmationNeeded = askToConfirm)) ||
+                AdbCommands.launched(adb.shell(AdbCommands.launchApp(packageName), onConfirmationNeeded = askToConfirm))
+            if (!launched) _notice.value = res.getString(R.string.adb_app_not_found, shortcut.label, packageName)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            _notice.value = describeAdb(e)
+        }
+    }
+
+    /** Turns ADB on or off for the current TV; turning it on tests the connection right away. */
+    fun setAdbEnabled(enabled: Boolean) {
+        val device = currentDevice.value ?: return
+        if (!enabled) {
+            repository.update(device.id) { it.copy(adbEnabled = false) }
+            return
+        }
+        viewModelScope.launch {
+            val res = getApplication<Application>().resources
+            _notice.value = res.getString(R.string.adb_connecting, device.host, device.adbPort)
+            try {
+                adbClient(device).shell("echo ok", onConfirmationNeeded = askToConfirm)
+                repository.update(device.id) { it.copy(adbEnabled = true) }
+                _notice.value = res.getString(R.string.adb_ready)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _notice.value = describeAdb(e)
+            }
+        }
+    }
+
+    private fun describeAdb(error: Throwable): String {
+        val res = getApplication<Application>().resources
+        return when (error) {
+            is ConnectException, is NoRouteToHostException -> res.getString(R.string.adb_unreachable)
+            is AdbAuthRejectedException, is java.io.EOFException, is SocketTimeoutException ->
+                res.getString(R.string.adb_not_allowed)
+            else -> res.getString(R.string.adb_error, error.message ?: error.javaClass.simpleName)
+        }
+    }
+
+    // endregion
 
     private val _notice = MutableStateFlow<String?>(null)
 

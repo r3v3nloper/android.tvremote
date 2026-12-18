@@ -11,10 +11,14 @@ data class TvDevice(
     /** SHA-256 of the TV's certificate, learned on the first successful connection after pairing. */
     val certificateFingerprint: String? = null,
     val lastUsed: Long = 0L,
+    /** Start apps over ADB network debugging instead of app links. */
+    val adbEnabled: Boolean = false,
+    val adbPort: Int = DEFAULT_ADB_PORT,
 ) {
     companion object {
         const val DEFAULT_REMOTE_PORT = 6466
         const val DEFAULT_PAIRING_PORT = 6467
+        const val DEFAULT_ADB_PORT = 5555
     }
 }
 

@@ -43,6 +43,7 @@ object PreviewData {
         override fun close() = Unit
         override fun describe(error: Throwable) = error.message.orEmpty()
         override fun consumeNotice() = Unit
+        override fun setAdbEnabled(enabled: Boolean) = Unit
     }
 
     val deviceListActions = object : DeviceListActions {
