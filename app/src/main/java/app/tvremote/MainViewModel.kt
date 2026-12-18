@@ -19,6 +19,8 @@ import app.tvremote.protocol.InvalidPairingCodeException
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.LaunchResult
 import app.tvremote.protocol.LaunchStep
+import app.tvremote.protocol.TvEvent
+import app.tvremote.data.AppNames
 import app.tvremote.protocol.PairingProtocol
 import app.tvremote.protocol.PairingRejectedException
 import app.tvremote.protocol.PairingSecret
@@ -50,6 +52,15 @@ import java.net.UnknownHostException
 sealed interface Screen {
     data object Devices : Screen
     data class Remote(val deviceId: String) : Screen
+}
+
+data class InstalledApp(val name: String, val packageName: String, val tvApp: Boolean)
+
+sealed interface InstalledApps {
+    data object Idle : InstalledApps
+    data object Loading : InstalledApps
+    data class Loaded(val apps: List<InstalledApp>) : InstalledApps
+    data class Failed(val message: String) : InstalledApps
 }
 
 sealed interface PairingUi {
@@ -111,6 +122,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tvState: StateFlow<TvState> = activeClient
         .flatMapLatest { it?.client?.tvState ?: flowOf(TvState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, TvState())
+
+    val tvEvents: StateFlow<List<TvEvent>> = activeClient
+        .flatMapLatest { it?.client?.events ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val lastLaunch: StateFlow<List<LaunchStep>> = activeClient
         .flatMapLatest { it?.client?.lastLaunch ?: flowOf(emptyList()) }
@@ -371,6 +386,29 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     // region ADB
 
+    private val _installedApps = MutableStateFlow<InstalledApps>(InstalledApps.Idle)
+    val installedApps: StateFlow<InstalledApps> = _installedApps.asStateFlow()
+
+    /** Reads the launchable apps from the TV over ADB. */
+    fun loadInstalledApps() {
+        val device = currentDevice.value ?: return
+        if (_installedApps.value is InstalledApps.Loading) return
+        _installedApps.value = InstalledApps.Loading
+        viewModelScope.launch {
+            _installedApps.value = try {
+                val apps = AdbCommands.parseApps(adbClient(device).shell(AdbCommands.LIST_APPS, onConfirmationNeeded = askToConfirm))
+                InstalledApps.Loaded(
+                    apps.map { InstalledApp(AppNames.forPackage(it.packageName), it.packageName, it.tvApp) }
+                        .sortedWith(compareBy({ !it.tvApp }, { it.name.lowercase() })),
+                )
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                InstalledApps.Failed(describeAdb(e))
+            }
+        }
+    }
+
     private suspend fun adbClient(device: TvDevice): AdbClient {
         val identity = withContext(Dispatchers.IO) { identityStore.get() }
         val name = "tvremote@" + Build.MODEL.replace(Regex("[^A-Za-z0-9._-]"), "_")
@@ -393,6 +431,52 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         } catch (e: Exception) {
             _notice.value = describeAdb(e)
         }
+    }
+
+    /** The input button: opens the learned input screen over ADB, otherwise sends the input key. */
+    fun pressInput() {
+        val device = currentDevice.value ?: return
+        val component = device.inputComponent
+        if (!device.adbEnabled || component == null) {
+            sendKey(TvKey.TV_INPUT)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                adbClient(device).shell(AdbCommands.startComponent(component), onConfirmationNeeded = askToConfirm)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _notice.value = describeAdb(e)
+            }
+        }
+    }
+
+    /** Saves the screen currently open on the TV as the target of the input button. */
+    fun learnInputScreen() {
+        val device = currentDevice.value ?: return
+        viewModelScope.launch {
+            val res = getApplication<Application>().resources
+            try {
+                val output = adbClient(device).shell(AdbCommands.CURRENT_ACTIVITY, onConfirmationNeeded = askToConfirm)
+                val component = AdbCommands.parseCurrentActivity(output)
+                if (component == null) {
+                    _notice.value = res.getString(R.string.input_learn_failed)
+                } else {
+                    repository.update(device.id) { it.copy(inputComponent = component) }
+                    _notice.value = res.getString(R.string.input_learned, component)
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _notice.value = describeAdb(e)
+            }
+        }
+    }
+
+    fun resetInputScreen() {
+        val device = currentDevice.value ?: return
+        repository.update(device.id) { it.copy(inputComponent = null) }
     }
 
     /** Turns ADB on or off for the current TV; turning it on tests the connection right away. */

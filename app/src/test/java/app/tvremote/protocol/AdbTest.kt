@@ -176,6 +176,53 @@ class AdbTest {
         assertTrue(AdbCommands.launched(client(adbd.port).shell(AdbCommands.launchApp("com.example.phoneonly"))))
     }
 
+    @Test
+    fun `installed apps are parsed, tv apps first and each once`() {
+        val output = """
+            com.google.android.youtube.tv/com.google.android.apps.youtube.tv.activity.ShellActivity
+            com.ottplay.ottplay/.ui.MainActivity
+            ---tvremote---
+            com.ottplay.ottplay/.ui.MainActivity
+            com.example.phoneonly/com.example.phoneonly.Start${'$'}Inner
+            ---tvremote---
+            package:com.ottplay.ottplay
+        """.trimIndent()
+        assertEquals(
+            listOf(
+                AdbCommands.LaunchableApp("com.google.android.youtube.tv", tvApp = true),
+                AdbCommands.LaunchableApp("com.ottplay.ottplay", tvApp = true),
+                AdbCommands.LaunchableApp("com.example.phoneonly", tvApp = false),
+            ),
+            AdbCommands.parseApps(output),
+        )
+    }
+
+    @Test
+    fun `old devices fall back to the installed package list`() {
+        val output = "Error: unknown command 'query-activities'\n---tvremote---\nError\n---tvremote---\n" +
+            "package:com.ottplay.ottplay\npackage:org.xbmc.kodi\n"
+        assertEquals(
+            listOf("com.ottplay.ottplay", "org.xbmc.kodi"),
+            AdbCommands.parseApps(output).map { it.packageName },
+        )
+    }
+
+    @Test
+    fun `the screen in front is found in dumpsys output of old and new android`() {
+        val android9 = "    mResumedActivity: ActivityRecord{3c1d8a2 u0 com.mitv.tvhome/.input.InputSourceActivity t23}"
+        val android11 = "  topResumedActivity=ActivityRecord{b1e2 u0 com.android.tv.settings/.inputs.InputsActivity t9}\n" +
+            "  ResumedActivity: ActivityRecord{b1e2 u0 com.android.tv.settings/.inputs.InputsActivity t9}"
+        assertEquals("com.mitv.tvhome/.input.InputSourceActivity", AdbCommands.parseCurrentActivity(android9))
+        assertEquals("com.android.tv.settings/.inputs.InputsActivity", AdbCommands.parseCurrentActivity(android11))
+        assertEquals("am start -n com.android.tv.settings/.inputs.InputsActivity",
+            AdbCommands.startComponent("com.android.tv.settings/.inputs.InputsActivity"))
+    }
+
+    @Test(expected = IllegalArgumentException::class)
+    fun `components with shell syntax are refused`() {
+        AdbCommands.startComponent("com.x/.A; reboot")
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `only package names reach the shell`() {
         AdbCommands.launchTvApp("com.example; reboot")

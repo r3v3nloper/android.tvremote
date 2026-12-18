@@ -85,7 +85,8 @@ class DeviceRepository(context: Context) {
                     .put("fingerprint", d.certificateFingerprint ?: JSONObject.NULL)
                     .put("lastUsed", d.lastUsed)
                     .put("adbEnabled", d.adbEnabled)
-                    .put("adbPort", d.adbPort),
+                    .put("adbPort", d.adbPort)
+                    .put("inputComponent", d.inputComponent ?: JSONObject.NULL),
             )
         }
         prefs.edit { putString(KEY_DEVICES, json.toString()) }
@@ -113,6 +114,7 @@ class DeviceRepository(context: Context) {
             lastUsed = o.optLong("lastUsed", 0L),
             adbEnabled = o.optBoolean("adbEnabled", false),
             adbPort = o.optInt("adbPort", TvDevice.DEFAULT_ADB_PORT),
+            inputComponent = if (o.isNull("inputComponent")) null else o.optString("inputComponent"),
         )
     }
 

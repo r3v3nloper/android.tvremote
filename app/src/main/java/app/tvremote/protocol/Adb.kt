@@ -245,6 +245,7 @@ object AdbKeys {
 
 /** Shell commands used to start apps. */
 object AdbCommands {
+    private const val APPS_MARKER = "---tvremote---"
     private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
 
     /** Starts the TV launcher entry of [packageName], like tapping it on the home screen. */
@@ -257,6 +258,54 @@ object AdbCommands {
     fun launchApp(packageName: String): String {
         require(PACKAGE.matches(packageName)) { "Not a package name: $packageName" }
         return "monkey -p $packageName -c android.intent.category.LAUNCHER 1"
+    }
+
+    /**
+     * Lists the apps with a TV launcher entry, then (after a marker line) those with a phone
+     * launcher entry. Devices without `cmd package query-activities` fall back to user-installed packages.
+     */
+    const val LIST_APPS =
+        "cmd package query-activities --components -a android.intent.action.MAIN " +
+            "-c android.intent.category.LEANBACK_LAUNCHER; echo $APPS_MARKER; " +
+            "cmd package query-activities --components -a android.intent.action.MAIN " +
+            "-c android.intent.category.LAUNCHER; echo $APPS_MARKER; pm list packages -3"
+
+    private val COMPONENT = Regex("([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)/[A-Za-z0-9_.$]+")
+    private val LISTED_PACKAGE = Regex("^package:([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)\\s*$")
+
+    data class LaunchableApp(val packageName: String, val tvApp: Boolean)
+
+    /** Parses [LIST_APPS] output: TV apps first, then phone-only apps; each package once. */
+    fun parseApps(output: String): List<LaunchableApp> {
+        val sections = output.split(APPS_MARKER)
+        val tv = COMPONENT.findAll(sections.getOrElse(0) { "" }).map { it.groupValues[1] }.toCollection(LinkedHashSet())
+        val phone = COMPONENT.findAll(sections.getOrElse(1) { "" }).map { it.groupValues[1] }.toCollection(LinkedHashSet())
+        if (tv.isEmpty() && phone.isEmpty()) {
+            // Old Android without query-activities: user-installed packages at least.
+            return sections.getOrElse(2) { "" }.lineSequence()
+                .mapNotNull { LISTED_PACKAGE.find(it.trim())?.groupValues?.get(1) }
+                .distinct()
+                .map { LaunchableApp(it, tvApp = false) }
+                .toList()
+        }
+        return tv.map { LaunchableApp(it, tvApp = true) } + (phone - tv).map { LaunchableApp(it, tvApp = false) }
+    }
+
+    /** Prints the activity in front (Android 9: mResumedActivity, 10+: topResumedActivity / ResumedActivity). */
+    const val CURRENT_ACTIVITY = "dumpsys activity activities | grep -E 'ResumedActivity'"
+
+    private val ACTIVITY_COMPONENT = Regex("([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+/[A-Za-z0-9_.$]+)")
+
+    /** The component (package/activity) in front, from [CURRENT_ACTIVITY] output. */
+    fun parseCurrentActivity(output: String): String? =
+        output.lineSequence()
+            .filter { "ResumedActivity" in it }
+            .firstNotNullOfOrNull { ACTIVITY_COMPONENT.find(it)?.groupValues?.get(1) }
+
+    /** Opens a specific screen, e.g. the TV's input picker saved with [CURRENT_ACTIVITY]. */
+    fun startComponent(component: String): String {
+        require(ACTIVITY_COMPONENT.matches(component)) { "Not a component: $component" }
+        return "am start -n $component"
     }
 
     /** monkey reports "Events injected: 1" when it found and started an activity. */

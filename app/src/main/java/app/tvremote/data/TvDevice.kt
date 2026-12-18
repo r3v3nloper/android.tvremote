@@ -14,6 +14,8 @@ data class TvDevice(
     /** Start apps over ADB network debugging instead of app links. */
     val adbEnabled: Boolean = false,
     val adbPort: Int = DEFAULT_ADB_PORT,
+    /** Screen (package/activity) the input button opens over ADB, for TVs that ignore the input key. */
+    val inputComponent: String? = null,
 ) {
     companion object {
         const val DEFAULT_REMOTE_PORT = 6466

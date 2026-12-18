@@ -44,6 +44,10 @@ object PreviewData {
         override fun describe(error: Throwable) = error.message.orEmpty()
         override fun consumeNotice() = Unit
         override fun setAdbEnabled(enabled: Boolean) = Unit
+        override fun loadInstalledApps() = Unit
+        override fun pressInput() = Unit
+        override fun learnInputScreen() = Unit
+        override fun resetInputScreen() = Unit
     }
 
     val deviceListActions = object : DeviceListActions {

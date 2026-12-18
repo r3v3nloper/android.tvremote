@@ -344,10 +344,10 @@ fun Rocker(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
 ) {
-    val shape = RoundedCornerShape(36.dp)
+    val shape = RoundedCornerShape(31.dp)
     Column(
         modifier = modifier
-            .width(68.dp)
+            .width(62.dp)
             .clip(shape)
             .background(MaterialTheme.colorScheme.surfaceContainerHighest),
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -359,7 +359,7 @@ fun Rocker(
             shape = shape,
             containerColor = Color.Transparent,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().height(68.dp),
+            modifier = Modifier.fillMaxWidth().height(58.dp),
         ) { Icon(Icons.Filled.Add, contentDescription = null) }
         Text(
             label,
@@ -374,7 +374,7 @@ fun Rocker(
             shape = shape,
             containerColor = Color.Transparent,
             enabled = enabled,
-            modifier = Modifier.fillMaxWidth().height(68.dp),
+            modifier = Modifier.fillMaxWidth().height(58.dp),
         ) { Icon(Icons.Filled.Remove, contentDescription = null) }
     }
 }

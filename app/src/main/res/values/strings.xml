@@ -159,4 +159,23 @@
     <string name="adb_not_allowed">Der Fernseher hat den ADB-Zugriff nicht erlaubt (oder die Frage wurde nicht rechtzeitig bestätigt).</string>
     <string name="adb_error">ADB-Fehler: %1$s</string>
     <string name="adb_app_not_found">„%1$s“ (%2$s) ist auf dem Fernseher nicht installiert oder hat keinen Starteintrag.</string>
+
+    <!-- Installed apps (ADB) and TV messages -->
+    <string name="apps_pick_installed">Aus installierten Apps wählen</string>
+    <string name="apps_installed_title">Apps auf dem Fernseher</string>
+    <string name="apps_loading">Lese installierte Apps …</string>
+    <string name="apps_search">Suchen</string>
+    <string name="apps_none">Keine passenden Apps.</string>
+    <string name="apps_already_added">Schon als Verknüpfung vorhanden</string>
+    <string name="tv_events_title">Letzte Meldungen des Fernsehers</string>
+
+    <!-- Input button -->
+    <string name="input_setup_title">Eingang-Taste einrichten</string>
+    <string name="input_setup_text">Manche Geräte ignorieren die Eingang-Taste. So bringst du ihr bei, was sie öffnen soll:\n\n1. Öffne am Fernseher die Auswahl der Eingänge (bzw. den Bildschirm, den die Taste öffnen soll).\n2. Tippe hier auf „Übernehmen“.\n\nDanach öffnet ein kurzer Tipp genau diesen Bildschirm.</string>
+    <string name="input_setup_needs_adb">Manche Geräte ignorieren die Eingang-Taste. Die App kann sich merken, welchen Bildschirm die Taste stattdessen öffnen soll – dafür muss unter ⋮ „Apps über ADB starten“ eingeschaltet sein.</string>
+    <string name="input_setup_current">Derzeit: %1$s</string>
+    <string name="input_setup_learn">Übernehmen</string>
+    <string name="input_setup_reset">Zurücksetzen</string>
+    <string name="input_learned">Eingang-Taste öffnet jetzt: %1$s</string>
+    <string name="input_learn_failed">Konnte nicht erkennen, welcher Bildschirm am Fernseher offen ist.</string>
 </resources>

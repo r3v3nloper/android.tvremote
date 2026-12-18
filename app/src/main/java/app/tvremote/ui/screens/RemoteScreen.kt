@@ -91,10 +91,14 @@ import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.tvremote.MainViewModel
 import app.tvremote.R
+import app.tvremote.data.AppNames
 import app.tvremote.data.AppShortcut
 import app.tvremote.protocol.ConnectionState
 import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.LaunchStep
+import app.tvremote.protocol.TvEvent
+import app.tvremote.protocol.AppLinks
+import app.tvremote.InstalledApps
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
 import app.tvremote.protocol.TvState
@@ -124,6 +128,10 @@ interface RemoteActions {
     fun describe(error: Throwable): String
     fun consumeNotice()
     fun setAdbEnabled(enabled: Boolean)
+    fun loadInstalledApps()
+    fun pressInput()
+    fun learnInputScreen()
+    fun resetInputScreen()
 }
 
 @Composable
@@ -139,6 +147,8 @@ fun RemoteScreen(viewModel: MainViewModel) {
     val liveTyping by viewModel.liveTyping.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
     val lastLaunch by viewModel.lastLaunch.collectAsStateWithLifecycle()
+    val tvEvents by viewModel.tvEvents.collectAsStateWithLifecycle()
+    val installedApps by viewModel.installedApps.collectAsStateWithLifecycle()
 
     LifecycleStartEffect(device?.id) {
         viewModel.connect()
@@ -166,6 +176,10 @@ fun RemoteScreen(viewModel: MainViewModel) {
             override fun describe(error: Throwable) = viewModel.describe(error)
             override fun consumeNotice() = viewModel.consumeNotice()
             override fun setAdbEnabled(enabled: Boolean) = viewModel.setAdbEnabled(enabled)
+            override fun loadInstalledApps() = viewModel.loadInstalledApps()
+            override fun pressInput() = viewModel.pressInput()
+            override fun learnInputScreen() = viewModel.learnInputScreen()
+            override fun resetInputScreen() = viewModel.resetInputScreen()
         }
     }
 
@@ -179,6 +193,9 @@ fun RemoteScreen(viewModel: MainViewModel) {
         notice = notice,
         lastLaunch = lastLaunch,
         adbEnabled = device?.adbEnabled == true,
+        tvEvents = tvEvents,
+        installedApps = installedApps,
+        inputComponent = device?.inputComponent,
         actions = actions,
     )
 }
@@ -205,8 +222,12 @@ fun RemoteScreenContent(
     notice: String? = null,
     lastLaunch: List<LaunchStep> = emptyList(),
     adbEnabled: Boolean = false,
+    tvEvents: List<TvEvent> = emptyList(),
+    installedApps: InstalledApps = InstalledApps.Idle,
+    inputComponent: String? = null,
     initialTouchpadMode: Boolean = false,
 ) {
+    var showInputSetup by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(notice) {
         if (notice != null) {
@@ -234,6 +255,8 @@ fun RemoteScreenContent(
         }
     }
     var showAddShortcut by rememberSaveable { mutableStateOf(false) }
+    var showAppPicker by rememberSaveable { mutableStateOf(false) }
+    var pickedApp by remember { mutableStateOf<AppShortcut?>(null) }
     var editingShortcuts by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
 
@@ -319,7 +342,7 @@ fun RemoteScreenContent(
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             ConnectionBanner(
                 state = connection,
@@ -348,10 +371,39 @@ fun RemoteScreenContent(
                         MaterialTheme.colorScheme.onErrorContainer
                     },
                     enabled = connected,
+                    size = 52,
                 )
                 Spacer(Modifier.weight(1f))
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    IconKey(Icons.Filled.Input, stringResource(R.string.key_input), key(TvKey.TV_INPUT), enabled = connected, size = 48)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    // Switches between direction pad and touchpad (shows the mode it switches to).
+                    RemoteKey(
+                        onKey = { if (it == KeyDirection.SHORT) touchpadMode = !touchpadMode },
+                        contentDescription = stringResource(
+                            if (touchpadMode) R.string.remote_mode_dpad else R.string.remote_mode_touchpad,
+                        ),
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(
+                            if (touchpadMode) Icons.Filled.Gamepad else Icons.Filled.TouchApp,
+                            contentDescription = null,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                    // Tap: input key, or the learned input screen over ADB. Hold: set up what it opens.
+                    IconKey(
+                        Icons.Filled.Input,
+                        stringResource(R.string.key_input),
+                        onKey = { direction ->
+                            when (direction) {
+                                KeyDirection.SHORT -> actions.pressInput()
+                                KeyDirection.START_LONG -> showInputSetup = true
+                                KeyDirection.END_LONG -> Unit
+                            }
+                        },
+                        behavior = PressBehavior.LongPress,
+                        enabled = connected,
+                        size = 48,
+                    )
                     IconKey(Icons.Filled.Settings, stringResource(R.string.key_settings), key(TvKey.SETTINGS), enabled = connected, size = 48)
                     RemoteKey(
                         onKey = { if (it == KeyDirection.SHORT) showNumpad = true },
@@ -363,26 +415,9 @@ fun RemoteScreenContent(
             }
 
             // Navigation: direction pad or touchpad
-            SingleChoiceSegmentedButtonRow(modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth()) {
-                SegmentedButton(
-                    selected = !touchpadMode,
-                    onClick = { touchpadMode = false },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                    icon = { SegmentedButtonDefaults.Icon(!touchpadMode) { Icon(Icons.Filled.Gamepad, null, Modifier.size(18.dp)) } },
-                    label = { Text(stringResource(R.string.remote_mode_dpad)) },
-                )
-                SegmentedButton(
-                    selected = touchpadMode,
-                    onClick = { touchpadMode = true },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                    icon = { SegmentedButtonDefaults.Icon(touchpadMode) { Icon(Icons.Filled.TouchApp, null, Modifier.size(18.dp)) } },
-                    label = { Text(stringResource(R.string.remote_mode_touchpad)) },
-                )
-            }
-
             Crossfade(targetState = touchpadMode, label = "navMode") { touchpad ->
                 Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                    val navModifier = Modifier.fillMaxWidth(0.86f).widthIn(max = 340.dp)
+                    val navModifier = Modifier.fillMaxWidth(0.74f).widthIn(max = 290.dp)
                     if (touchpad) {
                         Touchpad(
                             onKey = onKey,
@@ -409,18 +444,17 @@ fun RemoteScreenContent(
 
             // Back / Home / Menu
             Row(
-                horizontalArrangement = Arrangement.spacedBy(20.dp),
+                horizontalArrangement = Arrangement.spacedBy(24.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                IconKey(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.key_back), key(TvKey.BACK), behavior = PressBehavior.LongPress, size = 64, enabled = connected)
-                IconKey(Icons.Filled.Home, stringResource(R.string.key_home), key(TvKey.HOME), behavior = PressBehavior.LongPress, size = 64, enabled = connected)
-                IconKey(Icons.Filled.Menu, stringResource(R.string.key_menu), key(TvKey.MENU), size = 64, enabled = connected)
+                IconKey(Icons.AutoMirrored.Filled.Undo, stringResource(R.string.key_back), key(TvKey.BACK), behavior = PressBehavior.LongPress, size = 56, enabled = connected)
+                IconKey(Icons.Filled.Home, stringResource(R.string.key_home), key(TvKey.HOME), behavior = PressBehavior.LongPress, size = 56, enabled = connected)
+                IconKey(Icons.Filled.Menu, stringResource(R.string.key_menu), key(TvKey.MENU), size = 56, enabled = connected)
             }
 
-            // Volume, media, channel
+            // Volume, media, channel: one compact block in the middle
             Row(
-                modifier = Modifier.fillMaxWidth().widthIn(max = 420.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(18.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Rocker(
@@ -460,8 +494,29 @@ fun RemoteScreenContent(
         }
     }
 
+    if (showInputSetup) {
+        InputSetupDialog(
+            adbEnabled = adbEnabled,
+            current = inputComponent,
+            onLearn = {
+                actions.learnInputScreen()
+                showInputSetup = false
+            },
+            onReset = {
+                actions.resetInputScreen()
+                showInputSetup = false
+            },
+            onDismiss = { showInputSetup = false },
+        )
+    }
     if (showDeviceInfo) {
-        DeviceInfoDialog(deviceName = deviceName, tv = tv, lastLaunch = lastLaunch, onDismiss = { showDeviceInfo = false })
+        DeviceInfoDialog(
+            deviceName = deviceName,
+            tv = tv,
+            lastLaunch = lastLaunch,
+            events = tvEvents,
+            onDismiss = { showDeviceInfo = false },
+        )
     }
     if (showNumpad) {
         NumpadSheet(onKey = onKey, onDismiss = { showNumpad = false })
@@ -481,11 +536,38 @@ fun RemoteScreenContent(
     if (showAddShortcut) {
         AddShortcutDialog(
             currentApp = tv.currentApp,
+            prefill = pickedApp,
+            onPickInstalled = if (adbEnabled) {
+                {
+                    showAddShortcut = false
+                    showAppPicker = true
+                    actions.loadInstalledApps()
+                }
+            } else {
+                null
+            },
             onAdd = { label, link ->
                 actions.addShortcut(label, link)
                 showAddShortcut = false
+                pickedApp = null
             },
-            onDismiss = { showAddShortcut = false },
+            onDismiss = {
+                showAddShortcut = false
+                pickedApp = null
+            },
+        )
+    }
+    if (showAppPicker) {
+        AppPickerSheet(
+            state = installedApps,
+            existingPackages = shortcuts.mapNotNull { AppLinks.packageOf(it.link) }.toSet(),
+            onRetry = actions::loadInstalledApps,
+            onSelect = { app ->
+                pickedApp = AppShortcut(app.name, app.packageName)
+                showAppPicker = false
+                showAddShortcut = true
+            },
+            onDismiss = { showAppPicker = false },
         )
     }
     if (editingShortcuts) {
@@ -515,19 +597,10 @@ private fun statusLine(state: ConnectionState, tv: TvState): String = when (stat
     ConnectionState.CertificateChanged -> stringResource(R.string.status_certificate_changed)
 }
 
-private val knownApps = mapOf(
-    "com.google.android.youtube.tv" to "YouTube",
-    "com.google.android.youtube.tvkids" to "YouTube Kids",
-    "com.netflix.ninja" to "Netflix",
-    "com.amazon.amazonvideo.livingroom" to "Prime Video",
-    "com.disney.disneyplus" to "Disney+",
-    "com.spotify.tv.android" to "Spotify",
-    "com.plexapp.android" to "Plex",
-    "com.google.android.tvlauncher" to "Startseite",
-    "com.google.android.apps.tv.launcherx" to "Startseite",
-)
-
-private fun friendlyAppName(packageName: String): String = knownApps[packageName] ?: packageName
+/** Known apps by name, others by package name (the status line has room for the exact ID). */
+private fun friendlyAppName(packageName: String): String =
+    AppNames.forPackage(packageName).takeIf { it != packageName.substringAfterLast('.').replaceFirstChar { c -> c.uppercase() } }
+        ?: packageName
 
 @Composable
 private fun ConnectionBanner(state: ConnectionState, describe: (Throwable) -> String, onPair: () -> Unit) {
@@ -599,33 +672,33 @@ private fun MediaCluster(onKey: (Int) -> (KeyDirection) -> Unit, muted: Boolean,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        IconKey(
-            icon = if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
-            contentDescription = stringResource(R.string.key_mute),
-            onKey = onKey(TvKey.VOLUME_MUTE),
-            size = 48,
-            enabled = enabled,
-            containerColor = if (muted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
-        )
-        RemoteKey(
-            onKey = onKey(TvKey.MEDIA_PLAY_PAUSE),
-            contentDescription = stringResource(R.string.key_play_pause),
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
-            enabled = enabled,
-            modifier = Modifier.size(72.dp),
-        ) {
-            Row {
-                Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(26.dp))
-                Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(26.dp))
-            }
-        }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconKey(Icons.Filled.FastRewind, stringResource(R.string.key_rewind), onKey(TvKey.MEDIA_REWIND), size = 44, enabled = enabled)
+            RemoteKey(
+                onKey = onKey(TvKey.MEDIA_PLAY_PAUSE),
+                contentDescription = stringResource(R.string.key_play_pause),
+                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                enabled = enabled,
+                modifier = Modifier.size(60.dp),
+            ) {
+                Row {
+                    Icon(Icons.Filled.PlayArrow, contentDescription = null, modifier = Modifier.size(22.dp))
+                    Icon(Icons.Filled.Pause, contentDescription = null, modifier = Modifier.size(22.dp))
+                }
+            }
             IconKey(Icons.Filled.FastForward, stringResource(R.string.key_fast_forward), onKey(TvKey.MEDIA_FAST_FORWARD), size = 44, enabled = enabled)
         }
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconKey(Icons.Filled.SkipPrevious, stringResource(R.string.key_previous), onKey(TvKey.MEDIA_PREVIOUS), size = 44, enabled = enabled)
+            IconKey(
+                icon = if (muted) Icons.AutoMirrored.Filled.VolumeOff else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = stringResource(R.string.key_mute),
+                onKey = onKey(TvKey.VOLUME_MUTE),
+                size = 52,
+                enabled = enabled,
+                containerColor = if (muted) MaterialTheme.colorScheme.tertiaryContainer else MaterialTheme.colorScheme.surfaceContainerHighest,
+            )
             IconKey(Icons.Filled.SkipNext, stringResource(R.string.key_next), onKey(TvKey.MEDIA_NEXT), size = 44, enabled = enabled)
         }
     }

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -17,6 +18,8 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
 import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Apps
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -26,6 +29,7 @@ import androidx.compose.material.icons.filled.List
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
@@ -62,6 +66,10 @@ import app.tvremote.data.AppShortcut
 import app.tvremote.data.missingBuiltIns
 import app.tvremote.protocol.AppLinks
 import app.tvremote.protocol.ImeField
+import app.tvremote.protocol.TvEvent
+import app.tvremote.data.AppNames
+import app.tvremote.InstalledApp
+import app.tvremote.InstalledApps
 import app.tvremote.protocol.LaunchResult
 import app.tvremote.protocol.LaunchStep
 import app.tvremote.protocol.RemoteProtocol
@@ -249,20 +257,29 @@ fun AddShortcutDialog(
     currentApp: String?,
     onAdd: (label: String, link: String) -> Unit,
     onDismiss: () -> Unit,
+    prefill: AppShortcut? = null,
+    /** Opens the list of apps installed on the TV; null when that needs ADB, which is off. */
+    onPickInstalled: (() -> Unit)? = null,
 ) {
-    var label by rememberSaveable { mutableStateOf("") }
-    var link by rememberSaveable { mutableStateOf("") }
+    var label by rememberSaveable(prefill) { mutableStateOf(prefill?.label.orEmpty()) }
+    var link by rememberSaveable(prefill) { mutableStateOf(prefill?.link.orEmpty()) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.shortcut_add_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(stringResource(R.string.shortcut_add_text), style = MaterialTheme.typography.bodyMedium)
+                if (onPickInstalled != null) {
+                    Button(onClick = onPickInstalled, modifier = Modifier.fillMaxWidth()) {
+                        Icon(Icons.Filled.Apps, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Text(stringResource(R.string.apps_pick_installed), modifier = Modifier.padding(start = 8.dp))
+                    }
+                }
                 if (currentApp != null) {
                     FilledTonalButton(
                         onClick = {
                             link = AppLinks.forPackage(currentApp)
-                            if (label.isBlank()) label = currentApp.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                            if (label.isBlank()) label = AppNames.forPackage(currentApp)
                         },
                         modifier = Modifier.fillMaxWidth(),
                     ) {
@@ -373,7 +390,13 @@ fun ShortcutEditorSheet(
 
 /** What the TV announced about itself, mainly to see which remote features it supports. */
 @Composable
-fun DeviceInfoDialog(deviceName: String, tv: TvState, lastLaunch: List<LaunchStep>, onDismiss: () -> Unit) {
+fun DeviceInfoDialog(
+    deviceName: String,
+    tv: TvState,
+    lastLaunch: List<LaunchStep>,
+    events: List<TvEvent>,
+    onDismiss: () -> Unit,
+) {
     val features = listOf(
         R.string.feature_keys to RemoteProtocol.FEATURE_KEY,
         R.string.feature_app_links to RemoteProtocol.FEATURE_APP_LINK,
@@ -412,6 +435,20 @@ fun DeviceInfoDialog(deviceName: String, tv: TvState, lastLaunch: List<LaunchSte
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                if (events.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.tv_events_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    val format = remember { java.text.SimpleDateFormat("HH:mm:ss", java.util.Locale.GERMANY) }
+                    for (event in events.asReversed()) {
+                        Text(
+                            "${format.format(java.util.Date(event.time))} ${event.kind}\n${event.details}",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
+                }
                 if (lastLaunch.isNotEmpty()) {
                     Text(
                         stringResource(R.string.launch_log_title),
@@ -436,5 +473,134 @@ fun DeviceInfoDialog(deviceName: String, tv: TvState, lastLaunch: List<LaunchSte
             }
         },
         confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_done)) } },
+    )
+}
+
+/** Apps installed on the TV (read over ADB), to create a shortcut with one tap. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun AppPickerSheet(
+    state: InstalledApps,
+    existingPackages: Set<String>,
+    onRetry: () -> Unit,
+    onSelect: (InstalledApp) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var query by rememberSaveable { mutableStateOf("") }
+    ModalBottomSheet(onDismissRequest = onDismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .padding(bottom = 16.dp),
+        ) {
+            Text(
+                stringResource(R.string.apps_installed_title),
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(horizontal = 24.dp),
+            )
+            when (state) {
+                InstalledApps.Idle, InstalledApps.Loading -> Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    modifier = Modifier.padding(24.dp),
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 3.dp)
+                    Text(stringResource(R.string.apps_loading))
+                }
+                is InstalledApps.Failed -> Column(
+                    modifier = Modifier.padding(24.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    Text(state.message)
+                    Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+                }
+                is InstalledApps.Loaded -> {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text(stringResource(R.string.apps_search)) },
+                        singleLine = true,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp, vertical = 8.dp),
+                    )
+                    val visible = state.apps.filter {
+                        query.isBlank() || it.name.contains(query, ignoreCase = true) ||
+                            it.packageName.contains(query, ignoreCase = true)
+                    }
+                    if (visible.isEmpty()) {
+                        Text(stringResource(R.string.apps_none), modifier = Modifier.padding(24.dp))
+                    }
+                    LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+                        items(visible.size, key = { visible[it].packageName }) { index ->
+                            val app = visible[index]
+                            val added = app.packageName in existingPackages
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onSelect(app) }
+                                    .padding(horizontal = 24.dp, vertical = 10.dp),
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text(app.name, style = MaterialTheme.typography.bodyLarge)
+                                    Text(
+                                        app.packageName,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                                if (added) {
+                                    Icon(
+                                        Icons.Filled.CheckCircle,
+                                        contentDescription = stringResource(R.string.apps_already_added),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Teaches the input button which screen to open, for TVs that ignore the input key. */
+@Composable
+fun InputSetupDialog(
+    adbEnabled: Boolean,
+    current: String?,
+    onLearn: () -> Unit,
+    onReset: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.input_setup_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(stringResource(if (adbEnabled) R.string.input_setup_text else R.string.input_setup_needs_adb))
+                if (current != null) {
+                    Text(
+                        stringResource(R.string.input_setup_current, current),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            if (adbEnabled) TextButton(onClick = onLearn) { Text(stringResource(R.string.input_setup_learn)) }
+        },
+        dismissButton = {
+            Row {
+                if (current != null) TextButton(onClick = onReset) { Text(stringResource(R.string.input_setup_reset)) }
+                TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_cancel)) }
+            }
+        },
     )
 }

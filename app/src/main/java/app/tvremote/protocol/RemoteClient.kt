@@ -48,6 +48,9 @@ sealed interface ConnectionState {
     data object CertificateChanged : ConnectionState
 }
 
+/** A message the TV sent, kept for the device info screen (to see what the TV reports and when). */
+data class TvEvent(val time: Long, val kind: String, val details: String)
+
 /** The text field that currently has focus on the TV, as the TV reported it. */
 data class ImeField(val value: String, val start: Int, val end: Int, val label: String)
 
@@ -343,7 +346,43 @@ class RemoteClient(
         onFingerprintLearned(fingerprint)
     }
 
+    private val _events = MutableStateFlow<List<TvEvent>>(emptyList())
+
+    /** The last messages the TV sent (pings and volume excluded), newest last. */
+    val events: StateFlow<List<TvEvent>> = _events.asStateFlow()
+
+    private fun record(message: ProtoMessage) {
+        val event = when {
+            message.has(RemoteProtocol.FIELD_PING_REQUEST) || message.has(RemoteProtocol.FIELD_SET_VOLUME_LEVEL) -> return
+            message.has(RemoteProtocol.FIELD_IME_KEY_INJECT) -> {
+                val inject = message.message(RemoteProtocol.FIELD_IME_KEY_INJECT)!!
+                val app = inject.message(1)
+                val field = inject.message(2)
+                TvEvent(
+                    System.currentTimeMillis(), "ime_key_inject",
+                    "app=${app?.string(12)} counter=${app?.int(1)} " +
+                        (field?.let { "field=${it.int(1)} text=\"${it.string(2)}\" label=\"${it.string(6)}\"" } ?: "kein Feld"),
+                )
+            }
+            message.has(RemoteProtocol.FIELD_IME_SHOW_REQUEST) -> {
+                val field = message.message(RemoteProtocol.FIELD_IME_SHOW_REQUEST)?.message(2)
+                TvEvent(
+                    System.currentTimeMillis(), "ime_show_request",
+                    field?.let { "field=${it.int(1)} text=\"${it.string(2)}\" label=\"${it.string(6)}\"" } ?: "leer",
+                )
+            }
+            message.has(RemoteProtocol.FIELD_IME_BATCH_EDIT) -> {
+                val edit = message.message(RemoteProtocol.FIELD_IME_BATCH_EDIT)!!
+                val text = edit.messages(3).joinToString { it.message(2)?.string(3).orEmpty() }
+                TvEvent(System.currentTimeMillis(), "ime_batch_edit", "counter=${edit.int(1)} field=${edit.int(2)} text=\"$text\"")
+            }
+            else -> TvEvent(System.currentTimeMillis(), "message", "fields=${message.fieldNumbers}")
+        }
+        _events.update { (it + event).takeLast(MAX_EVENTS) }
+    }
+
     private fun handle(gen: Int, conn: Connection, message: ProtoMessage) {
+        record(message)
         when {
             message.has(RemoteProtocol.FIELD_PING_REQUEST) -> {
                 val value = message.message(RemoteProtocol.FIELD_PING_REQUEST)?.int(1) ?: 0
@@ -446,6 +485,7 @@ class RemoteClient(
         const val CONNECT_TIMEOUT_MS = 5_000
         const val IDLE_TIMEOUT_MS = 20_000
         const val DROP_WATCH_MS = 2_000L
+        const val MAX_EVENTS = 12
         const val PLAY_STORE = "com.android.vending"
 
         fun backoffMillis(attempt: Int): Long = (500L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(10_000L)
