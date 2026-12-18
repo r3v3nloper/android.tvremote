@@ -40,6 +40,10 @@ class DeviceRepository(context: Context) {
 
     fun removeShortcut(shortcut: AppShortcut) = mutateShortcuts { list -> list.filterNot { it == shortcut } }
 
+    /** Remembers the launch method that worked for [shortcut]. */
+    fun updateShortcutLink(shortcut: AppShortcut, link: String) =
+        mutateShortcuts { list -> list.map { if (it == shortcut) it.copy(link = link) else it } }
+
     fun moveShortcut(from: Int, to: Int) = mutateShortcuts { it.moved(from, to) }
 
     fun restoreBuiltInShortcuts() = mutateShortcuts { it + it.missingBuiltIns() }

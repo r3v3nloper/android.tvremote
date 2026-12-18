@@ -111,6 +111,17 @@ class ProtoTest {
     }
 
     @Test
+    fun `package names are recognised in all launch link forms`() {
+        assertEquals("com.ottplay.ottplay", AppLinks.packageOf("com.ottplay.ottplay"))
+        assertEquals("com.ottplay.ottplay", AppLinks.packageOf("market://launch?id=com.ottplay.ottplay"))
+        for (candidate in AppLinks.launchCandidates("org.xbmc.kodi")) {
+            assertEquals("org.xbmc.kodi", AppLinks.packageOf(candidate))
+        }
+        assertEquals(null, AppLinks.packageOf("https://www.youtube.com"))
+        assertEquals(null, AppLinks.packageOf("plex://"))
+    }
+
+    @Test
     fun `key inject and text edit encode the expected fields`() {
         val key = ProtoMessage.parse(RemoteProtocol.keyInject(TvKey.DPAD_UP, KeyDirection.SHORT))
             .message(RemoteProtocol.FIELD_KEY_INJECT)!!

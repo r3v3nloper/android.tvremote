@@ -175,7 +175,16 @@ class FakeTv : Closeable {
                 message(2) { int(1, FIELD_COUNTER); string(2, "Ta"); int(3, 2); int(4, 2); string(6, "Suche") }
             }
         }
-        while (true) receivedRemoteMessages.add(read())
+        while (true) {
+            val message = read()
+            receivedRemoteMessages.add(message)
+            // Like a TV whose Play Store no longer forwards market://launch: only intent links start apps.
+            val link = message.message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)?.string(1).orEmpty()
+            if (link.startsWith("intent:") && "LEANBACK_LAUNCHER" in link) {
+                val app = Regex("package=([^;]+)").find(link)!!.groupValues[1]
+                send { message(RemoteProtocol.FIELD_IME_KEY_INJECT) { message(1) { string(12, app) } } }
+            }
+        }
     }
 
     fun nextRemoteMessage(): ProtoMessage =

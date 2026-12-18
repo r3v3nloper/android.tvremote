@@ -99,6 +99,29 @@ object AppLinks {
     }
 
     fun forPackage(packageName: String): String = LAUNCH_BY_ID + packageName.trim()
+
+    private val PACKAGE = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z0-9_]+)+$")
+    private val PACKAGE_PARAM = Regex("(?:[?&;]id=|package=)([A-Za-z][A-Za-z0-9_]*(?:\\.[A-Za-z0-9_]+)+)")
+
+    /** The app a link starts, if it starts an app by its ID (bare ID, market:// or intent: link). */
+    fun packageOf(link: String): String? {
+        val trimmed = link.trim()
+        if (PACKAGE.matches(trimmed)) return trimmed
+        if (!trimmed.startsWith("market:") && !trimmed.startsWith("intent:")) return null
+        return PACKAGE_PARAM.find(trimmed)?.groupValues?.get(1)
+    }
+
+    /**
+     * Ways to start an installed app by its ID, most common first. TVs differ in which ones they
+     * honour (and Play Store updates broke market://launch for many apps), so callers try them in turn.
+     */
+    fun launchCandidates(packageName: String): List<String> = listOf(
+        LAUNCH_BY_ID + packageName,
+        "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LEANBACK_LAUNCHER;" +
+            "package=$packageName;launchFlags=0x10000000;end",
+        "intent:#Intent;action=android.intent.action.MAIN;category=android.intent.category.LAUNCHER;" +
+            "package=$packageName;launchFlags=0x10000000;end",
+    )
 }
 
 enum class KeyDirection(val wireValue: Int) {

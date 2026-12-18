@@ -158,6 +158,23 @@ class EndToEndTest {
     }
 
     @Test
+    fun `an app the market link cannot start is started with the next method`(): Unit = runBlocking {
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        val remote = client(identity)
+        remote.start()
+        withTimeout(10_000) { remote.tvState.first { it.currentApp == "com.netflix.ninja" } }
+
+        val worked = remote.launchApp("com.ottplay.ottplay", attemptTimeoutMs = 500)
+
+        assertEquals(AppLinks.launchCandidates("com.ottplay.ottplay")[1], worked)
+        assertEquals("com.ottplay.ottplay", remote.tvState.value.currentApp)
+        // A method that worked once is used directly next time.
+        assertEquals(worked, remote.launchApp(worked!!, attemptTimeoutMs = 500))
+        remote.stop()
+    }
+
+    @Test
     fun `pinned certificate is accepted on reconnect`(): Unit = runBlocking {
         val identity = ClientIdentity.generate("phone")
         pair(identity)

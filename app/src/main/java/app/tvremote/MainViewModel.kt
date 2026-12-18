@@ -332,8 +332,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         activeClient.value?.client?.sendKey(keyCode, direction)
     }
 
+    private var launchJob: Job? = null
+
     fun launchShortcut(shortcut: AppShortcut) {
-        activeClient.value?.client?.launchAppLink(shortcut.link)
+        val client = activeClient.value?.client ?: return
+        launchJob?.cancel()
+        launchJob = viewModelScope.launch {
+            val worked = client.launchApp(shortcut.link)
+            // Next time, start right away with the method this TV accepts.
+            if (worked != null && worked != shortcut.link) repository.updateShortcutLink(shortcut, worked)
+        }
     }
 
     fun sendText(text: String) {

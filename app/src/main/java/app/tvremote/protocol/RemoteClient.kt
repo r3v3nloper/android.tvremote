@@ -17,8 +17,10 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.BufferedInputStream
 import java.io.EOFException
 import java.io.IOException
@@ -130,6 +132,33 @@ class RemoteClient(
         send(RemoteProtocol.keyInject(keyCode, direction))
 
     fun launchAppLink(link: String): Boolean = send(RemoteProtocol.appLink(link))
+
+    /**
+     * Starts an app. For links that start an app by its ID, the TV's report of the app in front is
+     * used to check that it worked; if not, the next launch method is tried.
+     *
+     * @return the link that brought the app to the front, or null if that could not be confirmed.
+     */
+    suspend fun launchApp(link: String, attemptTimeoutMs: Long = 3_000): String? {
+        val packageName = AppLinks.packageOf(link)
+        if (packageName == null || _tvState.value.currentApp == null) {
+            // A plain deep link, or a TV that never reports the app in front: nothing to verify.
+            launchAppLink(link)
+            return null
+        }
+        val candidates = (listOf(AppLinks.normalize(link)) + AppLinks.launchCandidates(packageName)).distinct()
+        for (candidate in candidates) {
+            // An unsupported link can make the TV drop the connection; wait for the reconnect.
+            withTimeoutOrNull(RECONNECT_WAIT_MS) { state.first { it == ConnectionState.Connected } } ?: return null
+            if (!launchAppLink(candidate)) continue
+            val opened = withTimeoutOrNull(attemptTimeoutMs) {
+                tvState.first { it.currentApp == packageName }
+            }
+            if (opened != null) return candidate
+            log("Launching $packageName with $candidate was not confirmed")
+        }
+        return null
+    }
 
     /** Sends one piece of text to the focused field (insert-style use: called once per word). */
     fun sendText(text: String): Boolean =
@@ -354,6 +383,7 @@ class RemoteClient(
     private companion object {
         const val CONNECT_TIMEOUT_MS = 5_000
         const val IDLE_TIMEOUT_MS = 20_000
+        const val RECONNECT_WAIT_MS = 8_000L
 
         fun backoffMillis(attempt: Int): Long = (500L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(10_000L)
 
