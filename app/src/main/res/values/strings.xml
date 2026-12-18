@@ -141,4 +141,12 @@
     <string name="feature_no">nicht unterstützt</string>
     <string name="feature_unknown">Der Fernseher hat noch nicht gemeldet, was er unterstützt.</string>
     <string name="feature_raw">Funktions-Code: %1$d</string>
+    <string name="launch_store_opened">Der Fernseher hat für „%1$s“ nur den Play Store geöffnet. Tippe dort auf „Öffnen“.</string>
+    <string name="launch_not_confirmed">„%1$s“: Der Fernseher hat nicht bestätigt, dass die App gestartet wurde. Details unter ⋮ → Geräteinfo.</string>
+    <string name="launch_log_title">Letzter App-Start</string>
+    <string name="launch_step_started">App gestartet</string>
+    <string name="launch_step_store">Play Store geöffnet</string>
+    <string name="launch_step_dropped">Fernseher hat die Verbindung getrennt</string>
+    <string name="launch_step_nothing">keine Reaktion (im Vordergrund: %1$s)</string>
+    <string name="launch_step_not_connected">nicht verbunden</string>
 </resources>

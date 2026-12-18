@@ -14,6 +14,7 @@ import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.InvalidPairingCodeException
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.LaunchResult
+import app.tvremote.protocol.LaunchStep
 import app.tvremote.protocol.PairingProtocol
 import app.tvremote.protocol.PairingRejectedException
 import app.tvremote.protocol.PairingSecret
@@ -106,6 +107,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val tvState: StateFlow<TvState> = activeClient
         .flatMapLatest { it?.client?.tvState ?: flowOf(TvState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, TvState())
+
+    val lastLaunch: StateFlow<List<LaunchStep>> = activeClient
+        .flatMapLatest { it?.client?.lastLaunch ?: flowOf(emptyList()) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
 
     val imeField: StateFlow<ImeField?> = activeClient
         .flatMapLatest { it?.client?.imeField ?: flowOf(null) }
@@ -346,7 +351,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (result.link != shortcut.link) repository.updateShortcutLink(shortcut, result.link)
                 LaunchResult.Unsupported -> _notice.value = res.getString(R.string.launch_unsupported)
                 LaunchResult.Rejected -> _notice.value = res.getString(R.string.launch_rejected, shortcut.label)
-                LaunchResult.NotConfirmed, LaunchResult.NotConnected -> Unit
+                LaunchResult.StoreOpened -> _notice.value = res.getString(R.string.launch_store_opened, shortcut.label)
+                LaunchResult.NotConfirmed -> _notice.value = res.getString(R.string.launch_not_confirmed, shortcut.label)
+                LaunchResult.NotConnected -> Unit
             }
         }
     }

@@ -66,6 +66,9 @@ data class TvState(
     fun supports(feature: Int): Boolean = tvFeatures?.let { it and feature != 0 } ?: true
 }
 
+/** One attempt of the last app launch, for the device info screen. */
+data class LaunchStep(val link: String, val result: LaunchResult, val appInFront: String?)
+
 sealed interface LaunchResult {
     /** The TV reported the app in front after [link]. */
     data class Started(val link: String) : LaunchResult
@@ -78,6 +81,9 @@ sealed interface LaunchResult {
 
     /** The TV dropped the connection in answer to the link. */
     data object Rejected : LaunchResult
+
+    /** The TV opened the app's Play Store page instead of the app. */
+    data object StoreOpened : LaunchResult
 
     data object NotConnected : LaunchResult
 }
@@ -161,6 +167,7 @@ class RemoteClient(
      * they cannot handle by dropping the connection; then no further method is tried.
      */
     suspend fun launchApp(link: String, attemptTimeoutMs: Long = 3_000): LaunchResult {
+        _lastLaunch.value = emptyList()
         if (state.value != ConnectionState.Connected) return LaunchResult.NotConnected
         if (!_tvState.value.supports(RemoteProtocol.FEATURE_APP_LINK)) return LaunchResult.Unsupported
         val packageName = AppLinks.packageOf(link)
@@ -178,18 +185,34 @@ class RemoteClient(
         return LaunchResult.NotConfirmed
     }
 
+    private val _lastLaunch = MutableStateFlow<List<LaunchStep>>(emptyList())
+
+    /** What happened at each attempt of the last app launch. */
+    val lastLaunch: StateFlow<List<LaunchStep>> = _lastLaunch.asStateFlow()
+
     private suspend fun attemptLaunch(link: String, packageName: String?, timeoutMs: Long): LaunchResult {
-        if (!launchAppLink(link)) return LaunchResult.NotConnected
-        val outcome = withTimeoutOrNull(timeoutMs) {
-            combine(state, tvState) { connection, tv -> connection to tv }.first { (connection, tv) ->
-                connection != ConnectionState.Connected || (packageName != null && tv.currentApp == packageName)
+        val before = _tvState.value.currentApp
+        val result = if (!launchAppLink(link)) {
+            LaunchResult.NotConnected
+        } else {
+            val outcome = withTimeoutOrNull(timeoutMs) {
+                combine(state, tvState) { connection, tv -> connection to tv }.first { (connection, tv) ->
+                    connection != ConnectionState.Connected ||
+                        (packageName != null && tv.currentApp == packageName) ||
+                        (tv.currentApp == PLAY_STORE && before != PLAY_STORE)
+                }
+            }
+            when {
+                outcome == null -> LaunchResult.NotConfirmed
+                outcome.first != ConnectionState.Connected -> LaunchResult.Rejected
+                // The Play Store showing the app's page is what this TV does with the link; trying further
+                // methods would only cover it up (or cost a reconnect), so stop here.
+                outcome.second.currentApp == PLAY_STORE && packageName != PLAY_STORE -> LaunchResult.StoreOpened
+                else -> LaunchResult.Started(link)
             }
         }
-        return when {
-            outcome == null -> LaunchResult.NotConfirmed
-            outcome.first != ConnectionState.Connected -> LaunchResult.Rejected
-            else -> LaunchResult.Started(link)
-        }
+        _lastLaunch.update { it + LaunchStep(link, result, _tvState.value.currentApp) }
+        return result
     }
 
     /** Sends one piece of text to the focused field (insert-style use: called once per word). */
@@ -423,6 +446,7 @@ class RemoteClient(
         const val CONNECT_TIMEOUT_MS = 5_000
         const val IDLE_TIMEOUT_MS = 20_000
         const val DROP_WATCH_MS = 2_000L
+        const val PLAY_STORE = "com.android.vending"
 
         fun backoffMillis(attempt: Int): Long = (500L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(10_000L)
 

@@ -206,6 +206,20 @@ class EndToEndTest {
     }
 
     @Test
+    fun `a tv that answers with the store page gets no further attempts`(): Unit = runBlocking {
+        tv.marketOpensStore = true
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        val remote = client(identity)
+        remote.start()
+        withTimeout(10_000) { remote.tvState.first { it.currentApp == "com.netflix.ninja" } }
+        assertEquals(LaunchResult.StoreOpened, remote.launchApp("com.ottplay.ottplay", attemptTimeoutMs = 2_000))
+        assertEquals(1, tv.appLinksReceived)
+        assertEquals(listOf(LaunchResult.StoreOpened), remote.lastLaunch.value.map { it.result })
+        remote.stop()
+    }
+
+    @Test
     fun `pinned certificate is accepted on reconnect`(): Unit = runBlocking {
         val identity = ClientIdentity.generate("phone")
         pair(identity)

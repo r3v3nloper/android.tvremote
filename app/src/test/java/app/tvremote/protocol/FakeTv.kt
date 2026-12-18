@@ -44,6 +44,7 @@ class FakeTv : Closeable {
     @Volatile var rejectSecret = false
     @Volatile var announcedFeatures = 622
     @Volatile var dropOnAppLink = false
+    @Volatile var marketOpensStore = false
     @Volatile var appLinksReceived = 0
 
     /** The focused text field on the "screen". Like a real TV, edits are inserted, DEL deletes one character. */
@@ -197,6 +198,9 @@ class FakeTv : Closeable {
             val link = message.message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)?.string(1).orEmpty()
             if (link.isNotEmpty()) appLinksReceived++
             if (link.isNotEmpty() && dropOnAppLink) return
+            if (marketOpensStore && link.startsWith("market://")) {
+                send { message(RemoteProtocol.FIELD_IME_KEY_INJECT) { message(1) { string(12, "com.android.vending") } } }
+            }
             if (link.startsWith("intent:") && "LEANBACK_LAUNCHER" in link) {
                 val app = Regex("package=([^;]+)").find(link)!!.groupValues[1]
                 send { message(RemoteProtocol.FIELD_IME_KEY_INJECT) { message(1) { string(12, app) } } }

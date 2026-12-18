@@ -94,6 +94,7 @@ import app.tvremote.R
 import app.tvremote.data.AppShortcut
 import app.tvremote.protocol.ConnectionState
 import app.tvremote.protocol.ImeField
+import app.tvremote.protocol.LaunchStep
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
 import app.tvremote.protocol.TvState
@@ -136,6 +137,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
     val autoKeyboard by viewModel.autoKeyboard.collectAsStateWithLifecycle()
     val liveTyping by viewModel.liveTyping.collectAsStateWithLifecycle()
     val notice by viewModel.notice.collectAsStateWithLifecycle()
+    val lastLaunch by viewModel.lastLaunch.collectAsStateWithLifecycle()
 
     LifecycleStartEffect(device?.id) {
         viewModel.connect()
@@ -173,6 +175,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
         hardwareVolumeKeys = hardwareVolumeKeys,
         keyboard = KeyboardUi(imeField, keyboardRequest, autoKeyboard, liveTyping),
         notice = notice,
+        lastLaunch = lastLaunch,
         actions = actions,
     )
 }
@@ -197,6 +200,7 @@ fun RemoteScreenContent(
     actions: RemoteActions,
     keyboard: KeyboardUi = KeyboardUi(),
     notice: String? = null,
+    lastLaunch: List<LaunchStep> = emptyList(),
     initialTouchpadMode: Boolean = false,
 ) {
     val snackbar = remember { SnackbarHostState() }
@@ -445,7 +449,7 @@ fun RemoteScreenContent(
     }
 
     if (showDeviceInfo) {
-        DeviceInfoDialog(deviceName = deviceName, tv = tv, onDismiss = { showDeviceInfo = false })
+        DeviceInfoDialog(deviceName = deviceName, tv = tv, lastLaunch = lastLaunch, onDismiss = { showDeviceInfo = false })
     }
     if (showNumpad) {
         NumpadSheet(onKey = onKey, onDismiss = { showNumpad = false })

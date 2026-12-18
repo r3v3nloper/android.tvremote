@@ -10,7 +10,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Backspace
@@ -60,6 +62,8 @@ import app.tvremote.data.AppShortcut
 import app.tvremote.data.missingBuiltIns
 import app.tvremote.protocol.AppLinks
 import app.tvremote.protocol.ImeField
+import app.tvremote.protocol.LaunchResult
+import app.tvremote.protocol.LaunchStep
 import app.tvremote.protocol.RemoteProtocol
 import app.tvremote.protocol.TvState
 import app.tvremote.protocol.KeyDirection
@@ -369,7 +373,7 @@ fun ShortcutEditorSheet(
 
 /** What the TV announced about itself, mainly to see which remote features it supports. */
 @Composable
-fun DeviceInfoDialog(deviceName: String, tv: TvState, onDismiss: () -> Unit) {
+fun DeviceInfoDialog(deviceName: String, tv: TvState, lastLaunch: List<LaunchStep>, onDismiss: () -> Unit) {
     val features = listOf(
         R.string.feature_keys to RemoteProtocol.FEATURE_KEY,
         R.string.feature_app_links to RemoteProtocol.FEATURE_APP_LINK,
@@ -381,7 +385,10 @@ fun DeviceInfoDialog(deviceName: String, tv: TvState, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text(deviceName) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+            ) {
                 listOfNotNull(tv.vendor, tv.model).joinToString(" ").ifBlank { null }?.let {
                     Text(it, style = MaterialTheme.typography.bodyLarge)
                 }
@@ -404,6 +411,27 @@ fun DeviceInfoDialog(deviceName: String, tv: TvState, onDismiss: () -> Unit) {
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
+                }
+                if (lastLaunch.isNotEmpty()) {
+                    Text(
+                        stringResource(R.string.launch_log_title),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                    lastLaunch.forEachIndexed { index, step ->
+                        val outcome = when (step.result) {
+                            is LaunchResult.Started -> stringResource(R.string.launch_step_started)
+                            LaunchResult.StoreOpened -> stringResource(R.string.launch_step_store)
+                            LaunchResult.Rejected -> stringResource(R.string.launch_step_dropped)
+                            LaunchResult.NotConfirmed -> stringResource(R.string.launch_step_nothing, step.appInFront ?: "–")
+                            LaunchResult.NotConnected -> stringResource(R.string.launch_step_not_connected)
+                            LaunchResult.Unsupported -> stringResource(R.string.feature_no)
+                        }
+                        Text(
+                            "${index + 1}. ${step.link}\n→ $outcome",
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                 }
             }
         },
