@@ -70,6 +70,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -89,6 +90,7 @@ import app.tvremote.MainViewModel
 import app.tvremote.R
 import app.tvremote.data.AppShortcut
 import app.tvremote.protocol.ConnectionState
+import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
 import app.tvremote.protocol.TvState
@@ -105,6 +107,9 @@ interface RemoteActions {
     fun sendKey(keyCode: Int, direction: KeyDirection)
     fun launchShortcut(shortcut: AppShortcut)
     fun sendText(text: String)
+    fun setFieldText(text: String, cursor: Int)
+    fun setAutoKeyboard(enabled: Boolean)
+    fun setLiveTyping(enabled: Boolean)
     fun addShortcut(label: String, link: String)
     fun removeShortcut(shortcut: AppShortcut)
     fun moveShortcut(from: Int, to: Int)
@@ -122,6 +127,10 @@ fun RemoteScreen(viewModel: MainViewModel) {
     val tv by viewModel.tvState.collectAsStateWithLifecycle()
     val shortcuts by viewModel.shortcuts.collectAsStateWithLifecycle()
     val hardwareVolumeKeys by viewModel.hardwareVolumeKeys.collectAsStateWithLifecycle()
+    val imeField by viewModel.imeField.collectAsStateWithLifecycle()
+    val keyboardRequest by viewModel.keyboardRequest.collectAsStateWithLifecycle()
+    val autoKeyboard by viewModel.autoKeyboard.collectAsStateWithLifecycle()
+    val liveTyping by viewModel.liveTyping.collectAsStateWithLifecycle()
 
     LifecycleStartEffect(device?.id) {
         viewModel.connect()
@@ -134,6 +143,9 @@ fun RemoteScreen(viewModel: MainViewModel) {
             override fun sendKey(keyCode: Int, direction: KeyDirection) = viewModel.sendKey(keyCode, direction)
             override fun launchShortcut(shortcut: AppShortcut) = viewModel.launchShortcut(shortcut)
             override fun sendText(text: String) = viewModel.sendText(text)
+            override fun setFieldText(text: String, cursor: Int) = viewModel.setFieldText(text, cursor)
+            override fun setAutoKeyboard(enabled: Boolean) = viewModel.setAutoKeyboard(enabled)
+            override fun setLiveTyping(enabled: Boolean) = viewModel.setLiveTyping(enabled)
             override fun addShortcut(label: String, link: String) = viewModel.addShortcut(label, link)
             override fun removeShortcut(shortcut: AppShortcut) = viewModel.removeShortcut(shortcut)
             override fun moveShortcut(from: Int, to: Int) = viewModel.moveShortcut(from, to)
@@ -153,9 +165,19 @@ fun RemoteScreen(viewModel: MainViewModel) {
         tv = tv,
         shortcuts = shortcuts,
         hardwareVolumeKeys = hardwareVolumeKeys,
+        keyboard = KeyboardUi(imeField, keyboardRequest, autoKeyboard, liveTyping),
         actions = actions,
     )
 }
+
+/** What the TV reports about its focused text field, plus the user's keyboard settings. */
+data class KeyboardUi(
+    val field: ImeField? = null,
+    /** Increases every time the TV asks for a keyboard. */
+    val request: Long = 0,
+    val autoOpen: Boolean = true,
+    val live: Boolean = true,
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -166,11 +188,27 @@ fun RemoteScreenContent(
     shortcuts: List<AppShortcut>,
     hardwareVolumeKeys: Boolean,
     actions: RemoteActions,
+    keyboard: KeyboardUi = KeyboardUi(),
     initialTouchpadMode: Boolean = false,
 ) {
     var touchpadMode by rememberSaveable { mutableStateOf(initialTouchpadMode) }
     var showNumpad by rememberSaveable { mutableStateOf(false) }
     var showKeyboard by rememberSaveable { mutableStateOf(false) }
+    // Which keyboard request the open dialog belongs to; a new one (another field) resets its text.
+    var keyboardSession by rememberSaveable { mutableStateOf(0L) }
+
+    // Open the phone keyboard as soon as the TV focuses a text field. Only requests that arrive while
+    // this screen is shown count, so coming back to the remote does not reopen an old one.
+    var handledRequest by rememberSaveable { mutableStateOf(keyboard.request) }
+    LaunchedEffect(keyboard.request) {
+        if (keyboard.request > handledRequest) {
+            handledRequest = keyboard.request
+            if (keyboard.autoOpen && connection is ConnectionState.Connected) {
+                keyboardSession = keyboard.request
+                showKeyboard = true
+            }
+        }
+    }
     var showAddShortcut by rememberSaveable { mutableStateOf(false) }
     var editingShortcuts by rememberSaveable { mutableStateOf(false) }
     var menu by remember { mutableStateOf(false) }
@@ -200,7 +238,10 @@ fun RemoteScreenContent(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { showKeyboard = true }, enabled = connected) {
+                    IconButton(onClick = {
+                        keyboardSession = keyboard.request
+                        showKeyboard = true
+                    }, enabled = connected) {
                         Icon(Icons.Filled.Keyboard, contentDescription = stringResource(R.string.remote_keyboard))
                     }
                     Box {
@@ -212,6 +253,11 @@ fun RemoteScreenContent(
                                 text = { Text(stringResource(R.string.remote_hardware_volume)) },
                                 trailingIcon = { Checkbox(checked = hardwareVolumeKeys, onCheckedChange = null) },
                                 onClick = { actions.setHardwareVolumeKeys(!hardwareVolumeKeys) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.remote_auto_keyboard)) },
+                                trailingIcon = { Checkbox(checked = keyboard.autoOpen, onCheckedChange = null) },
+                                onClick = { actions.setAutoKeyboard(!keyboard.autoOpen) },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.devices_pair_again)) },
@@ -379,6 +425,11 @@ fun RemoteScreenContent(
     }
     if (showKeyboard) {
         KeyboardDialog(
+            session = keyboardSession,
+            field = keyboard.field,
+            live = keyboard.live,
+            onLiveChange = actions::setLiveTyping,
+            onTextChange = actions::setFieldText,
             onSend = actions::sendText,
             onKey = { actions.sendKey(it, KeyDirection.SHORT) },
             onDismiss = { showKeyboard = false },

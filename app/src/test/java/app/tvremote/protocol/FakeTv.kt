@@ -169,6 +169,12 @@ class FakeTv : Closeable {
                 message(2) { int(1, FIELD_COUNTER); string(6, "Suche") }
             }
         }
+        // The user focuses the search field, which already contains "Ta": the TV asks for a keyboard.
+        send {
+            message(RemoteProtocol.FIELD_IME_SHOW_REQUEST) {
+                message(2) { int(1, FIELD_COUNTER); string(2, "Ta"); int(3, 2); int(4, 2); string(6, "Suche") }
+            }
+        }
         while (true) receivedRemoteMessages.add(read())
     }
 

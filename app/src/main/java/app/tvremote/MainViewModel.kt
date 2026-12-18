@@ -10,6 +10,7 @@ import app.tvremote.data.TvDevice
 import app.tvremote.discovery.DiscoveredTv
 import app.tvremote.discovery.TvDiscovery
 import app.tvremote.protocol.ConnectionState
+import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.InvalidPairingCodeException
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.PairingProtocol
@@ -29,6 +30,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.emptyFlow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -104,6 +106,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .flatMapLatest { it?.client?.tvState ?: flowOf(TvState()) }
         .stateIn(viewModelScope, SharingStarted.Eagerly, TvState())
 
+    val imeField: StateFlow<ImeField?> = activeClient
+        .flatMapLatest { it?.client?.imeField ?: flowOf(null) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    private val _keyboardRequest = MutableStateFlow(0L)
+
+    /** Increases each time the TV asks for a keyboard (a text field got focus on the TV). */
+    val keyboardRequest: StateFlow<Long> = _keyboardRequest.asStateFlow()
+
+    val autoKeyboard: StateFlow<Boolean> = repository.autoKeyboard
+    val liveTyping: StateFlow<Boolean> = repository.liveTyping
+
     private var pairingJob: Job? = null
     private var pairingSession: PairingSession? = null
 
@@ -118,6 +132,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (activeClient.value?.deviceId == saved.id && clientWanted) connect()
                 }
             }
+        }
+        viewModelScope.launch {
+            activeClient.flatMapLatest { it?.client?.keyboardRequests ?: emptyFlow() }
+                .collect { _keyboardRequest.value++ }
         }
         // Remember when a TV stopped accepting us, so the list shows it as not paired.
         viewModelScope.launch {
@@ -321,6 +339,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun sendText(text: String) {
         activeClient.value?.client?.sendText(text)
     }
+
+    fun setFieldText(text: String, cursor: Int) {
+        activeClient.value?.client?.setFieldText(text, cursor)
+    }
+
+    fun setAutoKeyboard(enabled: Boolean) = repository.setAutoKeyboard(enabled)
+
+    fun setLiveTyping(enabled: Boolean) = repository.setLiveTyping(enabled)
 
     fun addShortcut(label: String, link: String) {
         if (label.isNotBlank() && link.isNotBlank()) repository.addShortcut(AppShortcut(label.trim(), link.trim()))

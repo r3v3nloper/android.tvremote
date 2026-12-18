@@ -1,6 +1,8 @@
 package app.tvremote.protocol
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
@@ -94,6 +96,7 @@ class EndToEndTest {
         pair(identity)
         var learnedPin: String? = null
         val remote = client(identity, learned = { learnedPin = it })
+        val keyboardRequest = scope.async(start = CoroutineStart.UNDISPATCHED) { remote.keyboardRequests.first() }
         remote.start()
 
         withTimeout(10_000) { remote.state.first { it == ConnectionState.Connected } }
@@ -135,6 +138,19 @@ class EndToEndTest {
         assertEquals(1, info.int(1))
         val field = info.message(2)!!
         assertEquals(listOf(6, 6, "Tatort"), listOf(field.int(1), field.int(2), field.string(3)))
+
+        // The TV asked for a keyboard and told what its field contains.
+        assertEquals(ImeField("Ta", 2, 2, "Suche"), withTimeout(5_000) { keyboardRequest.await() })
+
+        // Live typing sends the whole content after each change, including deleting everything.
+        for (text in listOf("Tat", "Ta", "")) assertTrue(remote.setFieldText(text))
+        for (expected in listOf("Tat", "Ta", "")) {
+            val liveEdit = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_IME_BATCH_EDIT)!!
+            assertEquals(FakeTv.FIELD_COUNTER, liveEdit.int(2))
+            val obj = liveEdit.messages(3).single().message(2)!!
+            assertEquals(listOf(expected.length, expected.length, expected), listOf(obj.int(1), obj.int(2), obj.string(3)))
+        }
+        assertEquals("", remote.imeField.value?.value)
 
         remote.stop()
         assertEquals(ConnectionState.Disconnected, remote.state.value)

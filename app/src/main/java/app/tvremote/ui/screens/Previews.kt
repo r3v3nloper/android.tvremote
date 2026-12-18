@@ -31,6 +31,9 @@ object PreviewData {
         override fun sendKey(keyCode: Int, direction: KeyDirection) = Unit
         override fun launchShortcut(shortcut: AppShortcut) = Unit
         override fun sendText(text: String) = Unit
+        override fun setFieldText(text: String, cursor: Int) = Unit
+        override fun setAutoKeyboard(enabled: Boolean) = Unit
+        override fun setLiveTyping(enabled: Boolean) = Unit
         override fun addShortcut(label: String, link: String) = Unit
         override fun removeShortcut(shortcut: AppShortcut) = Unit
         override fun moveShortcut(from: Int, to: Int) = Unit

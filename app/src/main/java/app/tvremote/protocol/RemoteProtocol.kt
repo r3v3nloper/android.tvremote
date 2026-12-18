@@ -58,16 +58,26 @@ object RemoteProtocol {
     fun appLink(link: String): ByteArray =
         ProtoWriter().message(FIELD_APP_LINK_LAUNCH) { string(1, AppLinks.normalize(link)) }.toByteArray()
 
-    /** Inserts [text] at the cursor of the focused text field on the TV; the cursor ends up after it. */
-    fun imeBatchEdit(imeCounter: Int, fieldCounter: Int, text: String): ByteArray =
+    /**
+     * Sets the focused text field on the TV to [text] with the cursor / selection at
+     * [selectionStart]..[selectionEnd] (by default after the text). The TV reports a field's full
+     * content in the same shape, which is what makes live typing on the phone possible.
+     */
+    fun imeBatchEdit(
+        imeCounter: Int,
+        fieldCounter: Int,
+        text: String,
+        selectionStart: Int = text.length,
+        selectionEnd: Int = selectionStart,
+    ): ByteArray =
         ProtoWriter().message(FIELD_IME_BATCH_EDIT) {
             int(1, imeCounter)
             int(2, fieldCounter)
             message(3) { // edit_info
                 int(1, 1) // insert
                 message(2) { // text_field_status
-                    int(1, text.length)
-                    int(2, text.length)
+                    int(1, selectionStart)
+                    int(2, selectionEnd)
                     string(3, text)
                 }
             }

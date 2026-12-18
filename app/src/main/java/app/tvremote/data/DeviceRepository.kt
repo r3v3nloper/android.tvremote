@@ -44,6 +44,22 @@ class DeviceRepository(context: Context) {
 
     fun restoreBuiltInShortcuts() = mutateShortcuts { it + it.missingBuiltIns() }
 
+    private val _autoKeyboard = MutableStateFlow(prefs.getBoolean(KEY_AUTO_KEYBOARD, true))
+    val autoKeyboard: StateFlow<Boolean> = _autoKeyboard.asStateFlow()
+
+    private val _liveTyping = MutableStateFlow(prefs.getBoolean(KEY_LIVE_TYPING, true))
+    val liveTyping: StateFlow<Boolean> = _liveTyping.asStateFlow()
+
+    fun setAutoKeyboard(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_AUTO_KEYBOARD, enabled) }
+        _autoKeyboard.value = enabled
+    }
+
+    fun setLiveTyping(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_LIVE_TYPING, enabled) }
+        _liveTyping.value = enabled
+    }
+
     fun setHardwareVolumeKeys(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_HW_VOLUME, enabled) }
         _hardwareVolumeKeys.value = enabled
@@ -116,5 +132,7 @@ class DeviceRepository(context: Context) {
         const val KEY_SHORTCUTS = "shortcuts" // custom shortcuts only, before they could be ordered
         const val KEY_SHORTCUT_ORDER = "shortcut_order"
         const val KEY_HW_VOLUME = "hardware_volume_keys"
+        const val KEY_AUTO_KEYBOARD = "auto_keyboard"
+        const val KEY_LIVE_TYPING = "live_typing"
     }
 }

@@ -11,7 +11,10 @@ import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
@@ -41,6 +44,9 @@ sealed interface ConnectionState {
     /** The TV presents a different certificate than before (factory reset, or someone in between). */
     data object CertificateChanged : ConnectionState
 }
+
+/** The text field that currently has focus on the TV, as the TV reported it. */
+data class ImeField(val value: String, val start: Int, val end: Int, val label: String)
 
 data class VolumeInfo(val level: Int, val max: Int, val muted: Boolean)
 
@@ -81,6 +87,14 @@ class RemoteClient(
     private val _tvState = MutableStateFlow(TvState())
     val tvState: StateFlow<TvState> = _tvState.asStateFlow()
 
+    private val _imeField = MutableStateFlow<ImeField?>(null)
+    val imeField: StateFlow<ImeField?> = _imeField.asStateFlow()
+
+    private val _keyboardRequests = MutableSharedFlow<ImeField>(extraBufferCapacity = 4)
+
+    /** Emits whenever the TV asks for a keyboard, i.e. the user focused a text field on the TV. */
+    val keyboardRequests: SharedFlow<ImeField> = _keyboardRequests.asSharedFlow()
+
     @Volatile private var pin: String? = pinnedFingerprint
     @Volatile private var connection: Connection? = null
     @Volatile private var features = RemoteProtocol.SUPPORTED_FEATURES
@@ -117,8 +131,16 @@ class RemoteClient(
 
     fun launchAppLink(link: String): Boolean = send(RemoteProtocol.appLink(link))
 
+    /** Sends one piece of text to the focused field (insert-style use: called once per word). */
     fun sendText(text: String): Boolean =
         text.isNotEmpty() && send(RemoteProtocol.imeBatchEdit(imeCounter, imeFieldCounter, text))
+
+    /** Live typing: makes the focused field on the TV contain exactly [text], cursor at [cursor]. */
+    fun setFieldText(text: String, cursor: Int = text.length): Boolean {
+        val position = cursor.coerceIn(0, text.length)
+        _imeField.update { (it ?: ImeField("", 0, 0, "")).copy(value = text, start = position, end = position) }
+        return send(RemoteProtocol.imeBatchEdit(imeCounter, imeFieldCounter, text, position))
+    }
 
     /** Queues a message; messages are written in the order they were queued. */
     private fun send(message: ByteArray): Boolean {
@@ -277,24 +299,35 @@ class RemoteClient(
                 val app = appInfo?.string(12)?.ifBlank { null }
                 if (app != null) _tvState.update { it.copy(currentApp = app) }
                 imeCounter = appInfo?.int(1) ?: 0
-                imeFieldCounter = inject.message(2)?.int(1) ?: 0
+                val status = inject.message(2)
+                imeFieldCounter = status?.int(1) ?: 0
                 hasImeCounter = imeCounter != 0
                 hasImeFieldCounter = imeFieldCounter != 0
+                if (status != null) _imeField.value = status.toImeField()
             }
 
+            // The TV wants a keyboard: a text field got focus. Its status carries the current content.
             message.has(RemoteProtocol.FIELD_IME_SHOW_REQUEST) -> {
                 val status = message.message(RemoteProtocol.FIELD_IME_SHOW_REQUEST)?.message(2)
                 if (status != null) {
                     imeFieldCounter = status.int(1)
                     hasImeFieldCounter = true
                 }
+                val field = status?.toImeField() ?: _imeField.value ?: ImeField("", 0, 0, "")
+                _imeField.value = field
+                _keyboardRequests.tryEmit(field)
             }
 
-            // Fallback only: some TVs report the counters solely through their own batch edits.
+            // Counters are a fallback only: some TVs report them solely through their own batch edits.
+            // The edit also tells what the field now contains (e.g. after typing on the TV itself).
             message.has(RemoteProtocol.FIELD_IME_BATCH_EDIT) -> {
                 val edit = message.message(RemoteProtocol.FIELD_IME_BATCH_EDIT)!!
                 if (!hasImeCounter) imeCounter = edit.int(1)
                 if (!hasImeFieldCounter) imeFieldCounter = edit.int(2)
+                edit.messages(3).lastOrNull()?.message(2)?.let { obj ->
+                    val label = _imeField.value?.label.orEmpty()
+                    _imeField.value = ImeField(obj.string(3), obj.int(1), obj.int(2), label)
+                }
             }
 
             message.has(RemoteProtocol.FIELD_ERROR) -> log("TV reported an error: ${message.fieldNumbers}")
@@ -307,6 +340,9 @@ class RemoteClient(
             setState(gen, ConnectionState.Connected)
         }
     }
+
+    /** RemoteTextFieldStatus: counter_field = 1, value = 2, start = 3, end = 4, label = 6. */
+    private fun ProtoMessage.toImeField() = ImeField(string(2), int(3), int(4), string(6))
 
     private class Connection(private val socket: SSLSocket, private val output: OutputStream) {
         fun send(message: ByteArray) = synchronized(this) { ProtoFraming.write(output, message) }

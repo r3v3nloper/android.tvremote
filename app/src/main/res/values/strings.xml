@@ -84,6 +84,9 @@
     <string name="shortcuts_restore">Entfernte Standard-Apps wiederherstellen</string>
 
     <string name="keyboard_hint">Wähle auf dem Fernseher zuerst ein Textfeld aus (z. B. die Suche). Der Text wird an der Cursorposition eingefügt. Zum Starten der Suche danach das Ergebnis mit dem Steuerkreuz auswählen.</string>
+    <string name="keyboard_live">Live-Übertragung</string>
+    <string name="keyboard_live_hint">Was du tippst, erscheint sofort auf dem Fernseher – auch Löschen und Korrigieren.</string>
+    <string name="remote_auto_keyboard">Tastatur automatisch öffnen</string>
     <string name="keyboard_send">An TV senden</string>
     <string name="keyboard_delete_on_tv">Zeichen löschen</string>
 

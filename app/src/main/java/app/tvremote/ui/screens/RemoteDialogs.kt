@@ -32,6 +32,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -48,7 +49,9 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -56,6 +59,7 @@ import app.tvremote.R
 import app.tvremote.data.AppShortcut
 import app.tvremote.data.missingBuiltIns
 import app.tvremote.protocol.AppLinks
+import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
 import app.tvremote.ui.components.IconKey
@@ -130,54 +134,96 @@ private fun ColorKey(color: Color, description: String, onKey: (KeyDirection) ->
     ) {}
 }
 
-/** Sends text to the input field that currently has focus on the TV (e.g. a search box). */
+/**
+ * Text input for the focused field on the TV.
+ *
+ * Live mode mirrors the field: it starts with what the TV field contains and sends the whole
+ * content after every change, so typing, deleting and correcting show up on the TV at once.
+ * Send mode sends one piece of text at a time.
+ */
 @Composable
-fun KeyboardDialog(onSend: (String) -> Unit, onKey: (Int) -> Unit, onDismiss: () -> Unit) {
-    var text by rememberSaveable { mutableStateOf("") }
+fun KeyboardDialog(
+    session: Long,
+    field: ImeField?,
+    live: Boolean,
+    onLiveChange: (Boolean) -> Unit,
+    onTextChange: (text: String, cursor: Int) -> Unit,
+    onSend: (String) -> Unit,
+    onKey: (Int) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val initial = if (live) field?.value.orEmpty() else ""
+    var value by remember(session, live) { mutableStateOf(TextFieldValue(initial, TextRange(initial.length))) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { focus.requestFocus() }
+    LaunchedEffect(session) { focus.requestFocus() }
 
-    // Every way of confirming (send arrow, the button, the phone keyboard's enter key) sends the text.
+    // Send mode: every way of confirming (arrow, button, the phone keyboard's enter key) sends the text.
     // A TV-side ENTER key is deliberately not offered: with the TV's on-screen keyboard focused it
     // just clicks the focused key, like OK.
     val send = {
-        if (text.isNotEmpty()) {
-            onSend(text)
-            text = ""
+        if (value.text.isNotEmpty()) {
+            onSend(value.text)
+            value = TextFieldValue("")
         }
     }
-    val sendAction = KeyboardActions(onSend = { send() }, onDone = { send() }, onGo = { send() }, onSearch = { send() })
+    val actions = if (live) {
+        KeyboardActions(onDone = { onDismiss() }, onGo = { onDismiss() }, onSearch = { onDismiss() }, onSend = { onDismiss() })
+    } else {
+        KeyboardActions(onSend = { send() }, onDone = { send() }, onGo = { send() }, onSearch = { send() })
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.remote_keyboard)) },
+        title = { Text(field?.label?.ifBlank { null } ?: stringResource(R.string.remote_keyboard)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(stringResource(R.string.keyboard_hint), style = MaterialTheme.typography.bodyMedium)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        stringResource(R.string.keyboard_live),
+                        style = MaterialTheme.typography.titleSmall,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = live, onCheckedChange = onLiveChange)
+                }
+                Text(
+                    stringResource(if (live) R.string.keyboard_live_hint else R.string.keyboard_hint),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 OutlinedTextField(
-                    value = text,
-                    onValueChange = { text = it },
+                    value = value,
+                    onValueChange = { new ->
+                        val changed = new.text != value.text
+                        value = new
+                        if (live && changed) onTextChange(new.text, new.selection.end)
+                    },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = sendAction,
-                    trailingIcon = {
-                        IconButton(onClick = send, enabled = text.isNotEmpty()) {
-                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keyboard_send))
+                    keyboardOptions = KeyboardOptions(imeAction = if (live) ImeAction.Done else ImeAction.Send),
+                    keyboardActions = actions,
+                    trailingIcon = if (live) {
+                        null
+                    } else {
+                        {
+                            IconButton(onClick = send, enabled = value.text.isNotEmpty()) {
+                                Icon(Icons.AutoMirrored.Filled.Send, contentDescription = stringResource(R.string.keyboard_send))
+                            }
                         }
                     },
                     modifier = Modifier.fillMaxWidth().focusRequester(focus),
                 )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                    FilledTonalIconButton(onClick = { onKey(TvKey.DEL) }) {
-                        Icon(
-                            Icons.AutoMirrored.Filled.Backspace,
-                            contentDescription = stringResource(R.string.keyboard_delete_on_tv),
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Button(onClick = send, enabled = text.isNotEmpty(), modifier = Modifier.weight(1f)) {
-                        Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
-                        Text(stringResource(R.string.keyboard_send), modifier = Modifier.padding(start = 8.dp))
+                if (!live) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        FilledTonalIconButton(onClick = { onKey(TvKey.DEL) }) {
+                            Icon(
+                                Icons.AutoMirrored.Filled.Backspace,
+                                contentDescription = stringResource(R.string.keyboard_delete_on_tv),
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        Button(onClick = send, enabled = value.text.isNotEmpty(), modifier = Modifier.weight(1f)) {
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Text(stringResource(R.string.keyboard_send), modifier = Modifier.padding(start = 8.dp))
+                        }
                     }
                 }
             }
