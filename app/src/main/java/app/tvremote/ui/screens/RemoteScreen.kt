@@ -62,6 +62,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
@@ -118,6 +121,7 @@ interface RemoteActions {
     fun pairAgain()
     fun close()
     fun describe(error: Throwable): String
+    fun consumeNotice()
 }
 
 @Composable
@@ -131,6 +135,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
     val keyboardRequest by viewModel.keyboardRequest.collectAsStateWithLifecycle()
     val autoKeyboard by viewModel.autoKeyboard.collectAsStateWithLifecycle()
     val liveTyping by viewModel.liveTyping.collectAsStateWithLifecycle()
+    val notice by viewModel.notice.collectAsStateWithLifecycle()
 
     LifecycleStartEffect(device?.id) {
         viewModel.connect()
@@ -156,6 +161,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
             }
             override fun close() = viewModel.closeRemote()
             override fun describe(error: Throwable) = viewModel.describe(error)
+            override fun consumeNotice() = viewModel.consumeNotice()
         }
     }
 
@@ -166,6 +172,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
         shortcuts = shortcuts,
         hardwareVolumeKeys = hardwareVolumeKeys,
         keyboard = KeyboardUi(imeField, keyboardRequest, autoKeyboard, liveTyping),
+        notice = notice,
         actions = actions,
     )
 }
@@ -189,8 +196,17 @@ fun RemoteScreenContent(
     hardwareVolumeKeys: Boolean,
     actions: RemoteActions,
     keyboard: KeyboardUi = KeyboardUi(),
+    notice: String? = null,
     initialTouchpadMode: Boolean = false,
 ) {
+    val snackbar = remember { SnackbarHostState() }
+    LaunchedEffect(notice) {
+        if (notice != null) {
+            actions.consumeNotice()
+            snackbar.showSnackbar(notice, withDismissAction = true, duration = SnackbarDuration.Long)
+        }
+    }
+    var showDeviceInfo by rememberSaveable { mutableStateOf(false) }
     var touchpadMode by rememberSaveable { mutableStateOf(initialTouchpadMode) }
     var showNumpad by rememberSaveable { mutableStateOf(false) }
     var showKeyboard by rememberSaveable { mutableStateOf(false) }
@@ -218,6 +234,7 @@ fun RemoteScreenContent(
     fun key(code: Int): (KeyDirection) -> Unit = { direction -> actions.sendKey(code, direction) }
 
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbar) },
         topBar = {
             TopAppBar(
                 navigationIcon = {
@@ -258,6 +275,13 @@ fun RemoteScreenContent(
                                 text = { Text(stringResource(R.string.remote_auto_keyboard)) },
                                 trailingIcon = { Checkbox(checked = keyboard.autoOpen, onCheckedChange = null) },
                                 onClick = { actions.setAutoKeyboard(!keyboard.autoOpen) },
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.device_info)) },
+                                onClick = {
+                                    menu = false
+                                    showDeviceInfo = true
+                                },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.devices_pair_again)) },
@@ -420,6 +444,9 @@ fun RemoteScreenContent(
         }
     }
 
+    if (showDeviceInfo) {
+        DeviceInfoDialog(deviceName = deviceName, tv = tv, onDismiss = { showDeviceInfo = false })
+    }
     if (showNumpad) {
         NumpadSheet(onKey = onKey, onDismiss = { showNumpad = false })
     }

@@ -167,10 +167,38 @@ class EndToEndTest {
 
         val worked = remote.launchApp("com.ottplay.ottplay", attemptTimeoutMs = 500)
 
-        assertEquals(AppLinks.launchCandidates("com.ottplay.ottplay")[1], worked)
+        val leanback = AppLinks.launchCandidates("com.ottplay.ottplay")[1]
+        assertEquals(LaunchResult.Started(leanback), worked)
         assertEquals("com.ottplay.ottplay", remote.tvState.value.currentApp)
         // A method that worked once is used directly next time.
-        assertEquals(worked, remote.launchApp(worked!!, attemptTimeoutMs = 500))
+        assertEquals(worked, remote.launchApp(leanback, attemptTimeoutMs = 500))
+        remote.stop()
+    }
+
+    @Test
+    fun `a tv without app link support is not sent links`(): Unit = runBlocking {
+        tv.announcedFeatures = 0x7F // everything but APP_LINK (512)
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        val remote = client(identity)
+        remote.start()
+        withTimeout(10_000) { remote.tvState.first { it.tvFeatures != null } }
+        assertFalse(remote.tvState.value.supports(RemoteProtocol.FEATURE_APP_LINK))
+        assertEquals(LaunchResult.Unsupported, remote.launchApp("com.ottplay.ottplay"))
+        assertEquals(ConnectionState.Connected, remote.state.value)
+        remote.stop()
+    }
+
+    @Test
+    fun `a link the tv answers by dropping the connection stops further attempts`(): Unit = runBlocking {
+        tv.dropOnAppLink = true
+        val identity = ClientIdentity.generate("phone")
+        pair(identity)
+        val remote = client(identity)
+        remote.start()
+        withTimeout(10_000) { remote.tvState.first { it.currentApp == "com.netflix.ninja" } }
+        assertEquals(LaunchResult.Rejected, remote.launchApp("com.ottplay.ottplay", attemptTimeoutMs = 2_000))
+        assertEquals(1, tv.appLinksReceived)
         remote.stop()
     }
 

@@ -13,6 +13,7 @@ import app.tvremote.protocol.ConnectionState
 import app.tvremote.protocol.ImeField
 import app.tvremote.protocol.InvalidPairingCodeException
 import app.tvremote.protocol.KeyDirection
+import app.tvremote.protocol.LaunchResult
 import app.tvremote.protocol.PairingProtocol
 import app.tvremote.protocol.PairingRejectedException
 import app.tvremote.protocol.PairingSecret
@@ -338,10 +339,25 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val client = activeClient.value?.client ?: return
         launchJob?.cancel()
         launchJob = viewModelScope.launch {
-            val worked = client.launchApp(shortcut.link)
-            // Next time, start right away with the method this TV accepts.
-            if (worked != null && worked != shortcut.link) repository.updateShortcutLink(shortcut, worked)
+            val res = getApplication<Application>().resources
+            when (val result = client.launchApp(shortcut.link)) {
+                // Next time, start right away with the method this TV accepts.
+                is LaunchResult.Started ->
+                    if (result.link != shortcut.link) repository.updateShortcutLink(shortcut, result.link)
+                LaunchResult.Unsupported -> _notice.value = res.getString(R.string.launch_unsupported)
+                LaunchResult.Rejected -> _notice.value = res.getString(R.string.launch_rejected, shortcut.label)
+                LaunchResult.NotConfirmed, LaunchResult.NotConnected -> Unit
+            }
         }
+    }
+
+    private val _notice = MutableStateFlow<String?>(null)
+
+    /** A short message for the user (shown once, then [consumeNotice]). */
+    val notice: StateFlow<String?> = _notice.asStateFlow()
+
+    fun consumeNotice() {
+        _notice.value = null
     }
 
     fun sendText(text: String) {

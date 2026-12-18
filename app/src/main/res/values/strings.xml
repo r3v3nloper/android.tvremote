@@ -127,4 +127,18 @@
     <string name="key_green">Grün</string>
     <string name="key_yellow">Gelb</string>
     <string name="key_blue">Blau</string>
+
+    <!-- App launch and device info -->
+    <string name="launch_unsupported">Dieses Gerät unterstützt das Starten von Apps über die Fernbedienungs-Verbindung nicht. Details unter ⋮ → Geräteinfo.</string>
+    <string name="launch_rejected">„%1$s“ konnte nicht gestartet werden: Der Fernseher hat die Verbindung getrennt.</string>
+    <string name="device_info">Geräteinfo</string>
+    <string name="feature_keys">Tasten</string>
+    <string name="feature_app_links">Apps starten</string>
+    <string name="feature_text">Texteingabe / aktuelle App</string>
+    <string name="feature_volume">Lautstärke-Anzeige</string>
+    <string name="feature_power">Ein/Aus-Status</string>
+    <string name="feature_yes">unterstützt</string>
+    <string name="feature_no">nicht unterstützt</string>
+    <string name="feature_unknown">Der Fernseher hat noch nicht gemeldet, was er unterstützt.</string>
+    <string name="feature_raw">Funktions-Code: %1$d</string>
 </resources>

@@ -42,6 +42,9 @@ class FakeTv : Closeable {
     val remotePort: Int get() = remoteServer.localPort
 
     @Volatile var rejectSecret = false
+    @Volatile var announcedFeatures = 622
+    @Volatile var dropOnAppLink = false
+    @Volatile var appLinksReceived = 0
 
     init {
         Thread({ runPairingServer() }, "fake-tv-pairing").apply { isDaemon = true }.start()
@@ -146,7 +149,7 @@ class FakeTv : Closeable {
 
         send {
             message(RemoteProtocol.FIELD_CONFIGURE) {
-                int(1, 622)
+                int(1, announcedFeatures)
                 message(2) { string(1, "FakeTV 4K"); string(2, "Acme"); int(3, 1); string(4, "1"); string(5, "tvserver"); string(6, "9") }
             }
         }
@@ -180,6 +183,8 @@ class FakeTv : Closeable {
             receivedRemoteMessages.add(message)
             // Like a TV whose Play Store no longer forwards market://launch: only intent links start apps.
             val link = message.message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)?.string(1).orEmpty()
+            if (link.isNotEmpty()) appLinksReceived++
+            if (link.isNotEmpty() && dropOnAppLink) return
             if (link.startsWith("intent:") && "LEANBACK_LAUNCHER" in link) {
                 val app = Regex("package=([^;]+)").find(link)!!.groupValues[1]
                 send { message(RemoteProtocol.FIELD_IME_KEY_INJECT) { message(1) { string(12, app) } } }

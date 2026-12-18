@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -58,7 +59,28 @@ data class TvState(
     val currentApp: String? = null,
     val model: String? = null,
     val vendor: String? = null,
-)
+    /** Feature bits the TV announced (RemoteProtocol.FEATURE_*), null until it did. */
+    val tvFeatures: Int? = null,
+) {
+    /** Unknown counts as supported, so nothing is blocked before the TV has told. */
+    fun supports(feature: Int): Boolean = tvFeatures?.let { it and feature != 0 } ?: true
+}
+
+sealed interface LaunchResult {
+    /** The TV reported the app in front after [link]. */
+    data class Started(val link: String) : LaunchResult
+
+    /** Sent, but the TV did not confirm (it may not report the app in front). */
+    data object NotConfirmed : LaunchResult
+
+    /** The TV does not announce app-link support; nothing was sent. */
+    data object Unsupported : LaunchResult
+
+    /** The TV dropped the connection in answer to the link. */
+    data object Rejected : LaunchResult
+
+    data object NotConnected : LaunchResult
+}
 
 /**
  * Keeps a remote-control connection to one TV open while started, reconnecting
@@ -135,29 +157,39 @@ class RemoteClient(
 
     /**
      * Starts an app. For links that start an app by its ID, the TV's report of the app in front is
-     * used to check that it worked; if not, the next launch method is tried.
-     *
-     * @return the link that brought the app to the front, or null if that could not be confirmed.
+     * used to check that it worked; if not, the next launch method is tried. Some TVs answer a link
+     * they cannot handle by dropping the connection; then no further method is tried.
      */
-    suspend fun launchApp(link: String, attemptTimeoutMs: Long = 3_000): String? {
+    suspend fun launchApp(link: String, attemptTimeoutMs: Long = 3_000): LaunchResult {
+        if (state.value != ConnectionState.Connected) return LaunchResult.NotConnected
+        if (!_tvState.value.supports(RemoteProtocol.FEATURE_APP_LINK)) return LaunchResult.Unsupported
         val packageName = AppLinks.packageOf(link)
         if (packageName == null || _tvState.value.currentApp == null) {
-            // A plain deep link, or a TV that never reports the app in front: nothing to verify.
-            launchAppLink(link)
-            return null
+            // A plain deep link, or a TV that never reports the app in front: only a drop can be seen.
+            return attemptLaunch(AppLinks.normalize(link), packageName, DROP_WATCH_MS)
         }
         val candidates = (listOf(AppLinks.normalize(link)) + AppLinks.launchCandidates(packageName)).distinct()
         for (candidate in candidates) {
-            // An unsupported link can make the TV drop the connection; wait for the reconnect.
-            withTimeoutOrNull(RECONNECT_WAIT_MS) { state.first { it == ConnectionState.Connected } } ?: return null
-            if (!launchAppLink(candidate)) continue
-            val opened = withTimeoutOrNull(attemptTimeoutMs) {
-                tvState.first { it.currentApp == packageName }
+            when (val result = attemptLaunch(candidate, packageName, attemptTimeoutMs)) {
+                LaunchResult.NotConfirmed -> log("Launching $packageName with $candidate was not confirmed")
+                else -> return result
             }
-            if (opened != null) return candidate
-            log("Launching $packageName with $candidate was not confirmed")
         }
-        return null
+        return LaunchResult.NotConfirmed
+    }
+
+    private suspend fun attemptLaunch(link: String, packageName: String?, timeoutMs: Long): LaunchResult {
+        if (!launchAppLink(link)) return LaunchResult.NotConnected
+        val outcome = withTimeoutOrNull(timeoutMs) {
+            combine(state, tvState) { connection, tv -> connection to tv }.first { (connection, tv) ->
+                connection != ConnectionState.Connected || (packageName != null && tv.currentApp == packageName)
+            }
+        }
+        return when {
+            outcome == null -> LaunchResult.NotConfirmed
+            outcome.first != ConnectionState.Connected -> LaunchResult.Rejected
+            else -> LaunchResult.Started(link)
+        }
     }
 
     /** Sends one piece of text to the focused field (insert-style use: called once per word). */
@@ -294,6 +326,7 @@ class RemoteClient(
                 val tvFeatures = configure.int(1)
                 features = if (tvFeatures != 0) RemoteProtocol.SUPPORTED_FEATURES and tvFeatures
                 else RemoteProtocol.SUPPORTED_FEATURES
+                _tvState.update { it.copy(tvFeatures = tvFeatures.takeIf { f -> f != 0 }) }
                 configure.message(2)?.let { info ->
                     _tvState.update {
                         it.copy(model = info.string(1).ifBlank { null }, vendor = info.string(2).ifBlank { null })
@@ -383,7 +416,7 @@ class RemoteClient(
     private companion object {
         const val CONNECT_TIMEOUT_MS = 5_000
         const val IDLE_TIMEOUT_MS = 20_000
-        const val RECONNECT_WAIT_MS = 8_000L
+        const val DROP_WATCH_MS = 2_000L
 
         fun backoffMillis(attempt: Int): Long = (500L shl (attempt - 1).coerceIn(0, 5)).coerceAtMost(10_000L)
 

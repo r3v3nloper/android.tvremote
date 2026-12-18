@@ -42,6 +42,7 @@ object PreviewData {
         override fun pairAgain() = Unit
         override fun close() = Unit
         override fun describe(error: Throwable) = error.message.orEmpty()
+        override fun consumeNotice() = Unit
     }
 
     val deviceListActions = object : DeviceListActions {

@@ -60,6 +60,8 @@ import app.tvremote.data.AppShortcut
 import app.tvremote.data.missingBuiltIns
 import app.tvremote.protocol.AppLinks
 import app.tvremote.protocol.ImeField
+import app.tvremote.protocol.RemoteProtocol
+import app.tvremote.protocol.TvState
 import app.tvremote.protocol.KeyDirection
 import app.tvremote.protocol.TvKey
 import app.tvremote.ui.components.IconKey
@@ -359,4 +361,48 @@ fun ShortcutEditorSheet(
             }
         }
     }
+}
+
+/** What the TV announced about itself, mainly to see which remote features it supports. */
+@Composable
+fun DeviceInfoDialog(deviceName: String, tv: TvState, onDismiss: () -> Unit) {
+    val features = listOf(
+        R.string.feature_keys to RemoteProtocol.FEATURE_KEY,
+        R.string.feature_app_links to RemoteProtocol.FEATURE_APP_LINK,
+        R.string.feature_text to RemoteProtocol.FEATURE_IME,
+        R.string.feature_volume to RemoteProtocol.FEATURE_VOLUME,
+        R.string.feature_power to RemoteProtocol.FEATURE_POWER,
+    )
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(deviceName) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOfNotNull(tv.vendor, tv.model).joinToString(" ").ifBlank { null }?.let {
+                    Text(it, style = MaterialTheme.typography.bodyLarge)
+                }
+                val announced = tv.tvFeatures
+                if (announced == null) {
+                    Text(stringResource(R.string.feature_unknown))
+                } else {
+                    for ((label, bit) in features) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(stringResource(label), modifier = Modifier.weight(1f))
+                            Text(
+                                stringResource(if (announced and bit != 0) R.string.feature_yes else R.string.feature_no),
+                                color = if (announced and bit != 0) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                    Text(
+                        stringResource(R.string.feature_raw, announced),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_done)) } },
+    )
 }
