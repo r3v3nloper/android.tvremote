@@ -4,7 +4,7 @@ Eine Android-App, die Android-TV- und Google-TV-Geräte (Fernseher, Chromecast m
 
 Die App nutzt das **Android TV Remote Protocol v2**, also dasselbe Protokoll wie die offizielle Google-TV-App. Am Fernseher muss dafür **weder der Entwicklermodus noch ADB** eingeschaltet werden.
 
-| Fernbedienung | Touchpad (dunkel) | Geräteliste |
+| Fernbedienung | Dunkles Design | Geräteliste |
 |---|---|---|
 | ![Fernbedienung](docs/remote_connected.png) | ![Touchpad](docs/remote_dark_touchpad.png) | ![Geräte](docs/device_list.png) |
 
@@ -24,6 +24,9 @@ Die App nutzt das **Android TV Remote Protocol v2**, also dasselbe Protokoll wie
 - **Lautstärketasten des Handys** steuern die TV-Lautstärke (abschaltbar)
 - Automatische Wiederverbindung. Ändert sich die IP-Adresse des Fernsehers, wird sie automatisch übernommen.
 - Mehrere Fernseher, umbenennen, entfernen, neu koppeln
+- **Live-Tastatur**: jede Eingabe erscheint sofort auf dem Fernseher
+- **Apps anordnen**, eigene Verknüpfungen per Paketname
+- **Optional ADB** (Netzwerk-Debugging): startet jede App zuverlässig, listet die installierten Apps zum Hinzufügen auf und kann der Eingang-Taste beibringen, welchen Bildschirm sie öffnet
 - Helles und dunkles Design, Material You (dynamische Farben ab Android 12)
 
 ## Installation
