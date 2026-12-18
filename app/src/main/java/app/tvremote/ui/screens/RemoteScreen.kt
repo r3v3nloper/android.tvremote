@@ -110,7 +110,7 @@ interface RemoteActions {
     fun sendKey(keyCode: Int, direction: KeyDirection)
     fun launchShortcut(shortcut: AppShortcut)
     fun sendText(text: String)
-    fun setFieldText(text: String, cursor: Int)
+    fun typeLive(old: String, new: String)
     fun setAutoKeyboard(enabled: Boolean)
     fun setLiveTyping(enabled: Boolean)
     fun addShortcut(label: String, link: String)
@@ -148,7 +148,7 @@ fun RemoteScreen(viewModel: MainViewModel) {
             override fun sendKey(keyCode: Int, direction: KeyDirection) = viewModel.sendKey(keyCode, direction)
             override fun launchShortcut(shortcut: AppShortcut) = viewModel.launchShortcut(shortcut)
             override fun sendText(text: String) = viewModel.sendText(text)
-            override fun setFieldText(text: String, cursor: Int) = viewModel.setFieldText(text, cursor)
+            override fun typeLive(old: String, new: String) = viewModel.typeLive(old, new)
             override fun setAutoKeyboard(enabled: Boolean) = viewModel.setAutoKeyboard(enabled)
             override fun setLiveTyping(enabled: Boolean) = viewModel.setLiveTyping(enabled)
             override fun addShortcut(label: String, link: String) = viewModel.addShortcut(label, link)
@@ -456,7 +456,7 @@ fun RemoteScreenContent(
             field = keyboard.field,
             live = keyboard.live,
             onLiveChange = actions::setLiveTyping,
-            onTextChange = actions::setFieldText,
+            onTextChange = actions::typeLive,
             onSend = actions::sendText,
             onKey = { actions.sendKey(it, KeyDirection.SHORT) },
             onDismiss = { showKeyboard = false },

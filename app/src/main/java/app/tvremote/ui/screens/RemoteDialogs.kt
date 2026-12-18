@@ -149,7 +149,7 @@ fun KeyboardDialog(
     field: ImeField?,
     live: Boolean,
     onLiveChange: (Boolean) -> Unit,
-    onTextChange: (text: String, cursor: Int) -> Unit,
+    onTextChange: (old: String, new: String) -> Unit,
     onSend: (String) -> Unit,
     onKey: (Int) -> Unit,
     onDismiss: () -> Unit,
@@ -195,12 +195,16 @@ fun KeyboardDialog(
                 OutlinedTextField(
                     value = value,
                     onValueChange = { new ->
-                        val changed = new.text != value.text
+                        val old = value.text
                         value = new
-                        if (live && changed) onTextChange(new.text, new.selection.end)
+                        if (live && new.text != old) onTextChange(old, new.text)
                     },
                     singleLine = true,
-                    keyboardOptions = KeyboardOptions(imeAction = if (live) ImeAction.Done else ImeAction.Send),
+                    // Autocorrect rewrites words after the fact; live, every rewrite means retyping on the TV.
+                    keyboardOptions = KeyboardOptions(
+                        autoCorrectEnabled = !live,
+                        imeAction = if (live) ImeAction.Done else ImeAction.Send,
+                    ),
                     keyboardActions = actions,
                     trailingIcon = if (live) {
                         null

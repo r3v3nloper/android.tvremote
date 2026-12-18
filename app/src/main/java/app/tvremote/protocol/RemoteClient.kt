@@ -196,11 +196,17 @@ class RemoteClient(
     fun sendText(text: String): Boolean =
         text.isNotEmpty() && send(RemoteProtocol.imeBatchEdit(imeCounter, imeFieldCounter, text))
 
-    /** Live typing: makes the focused field on the TV contain exactly [text], cursor at [cursor]. */
-    fun setFieldText(text: String, cursor: Int = text.length): Boolean {
-        val position = cursor.coerceIn(0, text.length)
-        _imeField.update { (it ?: ImeField("", 0, 0, "")).copy(value = text, start = position, end = position) }
-        return send(RemoteProtocol.imeBatchEdit(imeCounter, imeFieldCounter, text, position))
+    /**
+     * Live typing: the phone field changed from [old] to [new]; sends only the difference
+     * (see [TextDelta]), because the TV inserts each edit instead of replacing the field.
+     */
+    fun typeLive(old: String, new: String): Boolean {
+        if (connection == null) return false
+        val delta = TextDelta.between(old, new)
+        repeat(delta.deletions) { sendKey(TvKey.DEL) }
+        if (delta.insertion.isNotEmpty()) sendText(delta.insertion)
+        _imeField.update { (it ?: ImeField("", 0, 0, "")).copy(value = new, start = new.length, end = new.length) }
+        return true
     }
 
     /** Queues a message; messages are written in the order they were queued. */

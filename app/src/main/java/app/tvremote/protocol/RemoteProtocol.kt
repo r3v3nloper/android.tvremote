@@ -124,6 +124,22 @@ object AppLinks {
     )
 }
 
+/**
+ * What to send so a TV text field that shows [old] ends up showing [new]. The TV inserts every
+ * text edit at its cursor (which stays at the end), so live typing sends only the difference:
+ * backspaces down to the first changed character, then the rest of the new text.
+ */
+data class TextDelta(val deletions: Int, val insertion: String) {
+    companion object {
+        fun between(old: String, new: String): TextDelta {
+            var prefix = old.commonPrefixWith(new).length
+            // Never split a surrogate pair (emoji): the TV deletes whole characters.
+            if (prefix > 0 && prefix < old.length && Character.isHighSurrogate(old[prefix - 1])) prefix--
+            return TextDelta(old.codePointCount(prefix, old.length), new.substring(prefix))
+        }
+    }
+}
+
 enum class KeyDirection(val wireValue: Int) {
     START_LONG(1),
     END_LONG(2),

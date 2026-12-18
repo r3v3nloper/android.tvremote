@@ -5,6 +5,7 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.async
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
@@ -142,15 +143,16 @@ class EndToEndTest {
         // The TV asked for a keyboard and told what its field contains.
         assertEquals(ImeField("Ta", 2, 2, "Suche"), withTimeout(5_000) { keyboardRequest.await() })
 
-        // Live typing sends the whole content after each change, including deleting everything.
-        for (text in listOf("Tat", "Ta", "")) assertTrue(remote.setFieldText(text))
-        for (expected in listOf("Tat", "Ta", "")) {
-            val liveEdit = tv.nextRemoteMessage().message(RemoteProtocol.FIELD_IME_BATCH_EDIT)!!
-            assertEquals(FakeTv.FIELD_COUNTER, liveEdit.int(2))
-            val obj = liveEdit.messages(3).single().message(2)!!
-            assertEquals(listOf(expected.length, expected.length, expected), listOf(obj.int(1), obj.int(2), obj.string(3)))
+        // Live typing: the TV inserts every edit, so after each keystroke its field must show exactly
+        // what the phone shows (this caught "i" + "im" + "imx" ending up as "iimimx").
+        tv.fieldText = "Ta"
+        var shown = "Ta"
+        for (next in listOf("Tat", "Tato", "Tat", "Taxort", "Taxort 👍", "Taxort", "T", "", "imx")) {
+            assertTrue(remote.typeLive(shown, next))
+            shown = next
+            withTimeout(5_000) { while (tv.fieldText != next) delay(10) }
         }
-        assertEquals("", remote.imeField.value?.value)
+        assertEquals("imx", remote.imeField.value?.value)
 
         remote.stop()
         assertEquals(ConnectionState.Disconnected, remote.state.value)
@@ -182,6 +184,7 @@ class EndToEndTest {
         pair(identity)
         val remote = client(identity)
         remote.start()
+        withTimeout(10_000) { remote.state.first { it == ConnectionState.Connected } }
         withTimeout(10_000) { remote.tvState.first { it.tvFeatures != null } }
         assertFalse(remote.tvState.value.supports(RemoteProtocol.FEATURE_APP_LINK))
         assertEquals(LaunchResult.Unsupported, remote.launchApp("com.ottplay.ottplay"))

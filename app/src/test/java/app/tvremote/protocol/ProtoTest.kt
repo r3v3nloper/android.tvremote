@@ -122,6 +122,19 @@ class ProtoTest {
     }
 
     @Test
+    fun `live typing sends only the difference`() {
+        assertEquals(TextDelta(0, "i"), TextDelta.between("", "i"))
+        assertEquals(TextDelta(0, "m"), TextDelta.between("i", "im"))
+        assertEquals(TextDelta(0, "x"), TextDelta.between("im", "imx"))
+        assertEquals(TextDelta(1, ""), TextDelta.between("imx", "im"))
+        assertEquals(TextDelta(4, "xort"), TextDelta.between("Tatort", "Taxort"))
+        assertEquals(TextDelta(3, ""), TextDelta.between("abc", ""))
+        // An emoji is one character for the TV's backspace, two Java chars.
+        assertEquals(TextDelta(1, ""), TextDelta.between("ok👍", "ok"))
+        assertEquals(TextDelta(1, "👎"), TextDelta.between("ok👍", "ok👎"))
+    }
+
+    @Test
     fun `key inject and text edit encode the expected fields`() {
         val key = ProtoMessage.parse(RemoteProtocol.keyInject(TvKey.DPAD_UP, KeyDirection.SHORT))
             .message(RemoteProtocol.FIELD_KEY_INJECT)!!

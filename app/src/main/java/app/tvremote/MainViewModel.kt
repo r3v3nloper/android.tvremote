@@ -364,8 +364,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         activeClient.value?.client?.sendText(text)
     }
 
-    fun setFieldText(text: String, cursor: Int) {
-        activeClient.value?.client?.setFieldText(text, cursor)
+    fun typeLive(old: String, new: String) {
+        activeClient.value?.client?.typeLive(old, new)
     }
 
     fun setAutoKeyboard(enabled: Boolean) = repository.setAutoKeyboard(enabled)

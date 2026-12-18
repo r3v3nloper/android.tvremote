@@ -46,6 +46,9 @@ class FakeTv : Closeable {
     @Volatile var dropOnAppLink = false
     @Volatile var appLinksReceived = 0
 
+    /** The focused text field on the "screen". Like a real TV, edits are inserted, DEL deletes one character. */
+    @Volatile var fieldText = "Ta"
+
     init {
         Thread({ runPairingServer() }, "fake-tv-pairing").apply { isDaemon = true }.start()
         Thread({ runRemoteServer() }, "fake-tv-remote").apply { isDaemon = true }.start()
@@ -180,8 +183,17 @@ class FakeTv : Closeable {
         }
         while (true) {
             val message = read()
-            receivedRemoteMessages.add(message)
             // Like a TV whose Play Store no longer forwards market://launch: only intent links start apps.
+            message.message(RemoteProtocol.FIELD_IME_BATCH_EDIT)?.let { edit ->
+                fieldText += edit.messages(3).joinToString("") { it.message(2)?.string(3).orEmpty() }
+            }
+            message.message(RemoteProtocol.FIELD_KEY_INJECT)?.let { key ->
+                if (key.int(1) == TvKey.DEL && fieldText.isNotEmpty()) {
+                    fieldText = fieldText.substring(0, fieldText.offsetByCodePoints(fieldText.length, -1))
+                }
+            }
+            // Publish only after the field is updated, so a test never sees the message before its effect.
+            receivedRemoteMessages.add(message)
             val link = message.message(RemoteProtocol.FIELD_APP_LINK_LAUNCH)?.string(1).orEmpty()
             if (link.isNotEmpty()) appLinksReceived++
             if (link.isNotEmpty() && dropOnAppLink) return
